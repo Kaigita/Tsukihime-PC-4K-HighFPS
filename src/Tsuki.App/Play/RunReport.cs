@@ -19,6 +19,15 @@ internal static class RunReport
     public static string Sdl(string version, string? library, string? videoDriver) =>
         $"SDL {version} ({library ?? "loaded by the system's search"}), video driver {videoDriver ?? "none"}";
 
+    /// <summary>
+    /// The line under the SDL line (issue #19): the order of video drivers the port asked SDL for (<see cref="VideoDriverChoice"/>) and how a player asks for native
+    /// Wayland, or the player's own variable; null where SDL chose by itself (macOS).
+    /// </summary>
+    public static string? VideoDriverOrder(string? asked, string? playersChoice) =>
+        playersChoice is not null ? $"video driver order: the player's {playersChoice}"
+        : asked is not null ? $"video driver order: {asked} (SDL_VIDEODRIVER=wayland asks for native Wayland)"
+        : null;
+
     /// <summary>The Steam line: each of <see cref="SteamVariables"/> as the game was given it.</summary>
     public static string Steam(Func<string, string?> variable)
     {

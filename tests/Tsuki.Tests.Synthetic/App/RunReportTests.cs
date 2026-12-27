@@ -29,6 +29,15 @@ public sealed class RunReportTests
     }
 
     [Fact]
+    public void TheVideoDriverOrderLineSaysWhoChose()
+    {
+        // issue #19: a Linux log says that the port asked for X11 first and how to ask for native Wayland; a player's own variable is named instead
+        Assert.Equal("video driver order: x11,wayland,kmsdrm (SDL_VIDEODRIVER=wayland asks for native Wayland)", RunReport.VideoDriverOrder("x11,wayland,kmsdrm", null));
+        Assert.Equal("video driver order: the player's SDL_VIDEODRIVER=wayland", RunReport.VideoDriverOrder(null, "SDL_VIDEODRIVER=wayland"));
+        Assert.Null(RunReport.VideoDriverOrder(null, null));           // macOS: SDL chose by itself, nothing to say
+    }
+
+    [Fact]
     public void ThePadsAtStartAndTheWindowStateAreNamed()
     {
         var pad = new GamepadInfo(7, "Steam Deck", "Xbox360", "A", "B", 0x28de, 0x1205);

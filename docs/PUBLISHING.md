@@ -43,7 +43,7 @@ Local player-document links must resolve inside every archive, so each carries t
 unbundled references use full repository URLs. Do not move essential offline instructions to such a link.
 Check both copies of the setup guide when changing player instructions.
 
-Current source versions are **0.1.12** for the player and both launchers. Recent self-contained evaluation resolved
+Current source versions are **0.1.13** for the player and both launchers. Recent self-contained evaluation resolved
 **.NET 10.0.13** and **SDL 3.5.0**; check the actual resolved versions for each release.
 Check [Releases](https://github.com/Take00C/Tsukihime-Native-PC-Port/releases) for published downloads.
 Source builds and fork releases may differ from the published packages.
@@ -176,7 +176,7 @@ contents; the binding notices alone do not replace runtime dependency notices.
 Unix publishes also include Avalonia's MIT notice, the SkiaSharp, HarfBuzzSharp and MicroCom MIT notices, Tmds.DBus's MIT notice on Linux, and
 `licenses/SkiaSharp-THIRD-PARTY-NOTICES.txt` from the restored SkiaSharp 2.88.9 package. The Windows launcher does not use Avalonia.
 
-With the ReadyToRun publish of section 4.2, the launcher adds about 13.5 MB to the Linux tar.gz (about 33 MB unpacked).
+With the ReadyToRun publish of section 4.2, the launcher adds about 13 MB to the Linux tar.gz (about 30.5 MB unpacked).
 Windows has no Avalonia dependency.
 
 ### 3.5 Disclaimer and public documentation

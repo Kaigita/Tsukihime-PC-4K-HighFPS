@@ -467,6 +467,10 @@ internal sealed class GameApp : IDisposable
         if (RunReport.Enabled)
         {
             _log.WriteLine(RunReport.Sdl(Sdl.Version, Sdl.LibraryPath, Sdl.VideoDriver));
+            if (RunReport.VideoDriverOrder(Sdl.VideoDriverOrder, VideoDriverChoice.PlayersChoice(Environment.GetEnvironmentVariable)) is { } order)
+            {
+                _log.WriteLine(order);
+            }
         }
 
         ApplyWindowIcon();

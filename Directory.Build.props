@@ -82,7 +82,8 @@
     The Linux release (K46): a linux-* publish bundles the same four FFmpeg 9 libraries as shared objects from third_party/ffmpeg/linux (git-ignored; filled by
     tools/setup/ffmpeg_linux.py from an extracted BtbN linux64-lgpl-shared-9.0 build, never downloaded), with the source notice that step writes, as
     licenses/FFmpeg-SOURCE.txt. Builds and tests never need them (a build without a runtime identifier loads the system's FFmpeg, FfmpegLibrary); a publish without
-    them stops with TSUKI002. -p:TsukiBundleFFmpeg=false publishes without them, for a machine whose own FFmpeg 9 is used.
+    them stops with TSUKI002, also when a launcher's publish takes them from Tsuki.App (GetCopyToPublishDirectoryItems; else the copy fails with a bare MSB3030).
+    -p:TsukiBundleFFmpeg=false publishes without them, for a machine whose own FFmpeg 9 is used.
   -->
   <PropertyGroup>
     <TsukiFFmpegLinuxDir>$(MSBuildThisFileDirectory)third_party\ffmpeg\linux\</TsukiFFmpegLinuxDir>
@@ -103,7 +104,7 @@
     <None Include="$(TsukiFFmpegLinuxDir)FFmpeg-SOURCE.txt" Link="licenses\FFmpeg-SOURCE.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <Target Name="TsukiCheckFFmpegLinux"
-          BeforeTargets="PrepareForPublish"
+          BeforeTargets="PrepareForPublish;GetCopyToPublishDirectoryItems"
           Condition="'$(TsukiUsesFFmpeg)' == 'true' and '$(TsukiBundleFFmpeg)' != 'false' and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('linux-')) and (!Exists('$(TsukiFFmpegLinuxDir)libavutil.so.61') or !Exists('$(TsukiFFmpegLinuxDir)libswresample.so.7') or !Exists('$(TsukiFFmpegLinuxDir)libavcodec.so.63') or !Exists('$(TsukiFFmpegLinuxDir)libavformat.so.63') or !Exists('$(TsukiFFmpegLinuxDir)FFmpeg-SOURCE.txt'))">
     <Error Code="TSUKI002"
            Text="FFmpeg 9 shared libraries for Linux not found in $(TsukiFFmpegLinuxDir) (libavutil.so.61, libswresample.so.7, libavcodec.so.63, libavformat.so.63 and FFmpeg-SOURCE.txt). Extract BtbN's ffmpeg-n9.0-latest-linux64-lgpl-shared-9.0.tar.xz to third_party/ffmpeg/linux-src/ and run tools/setup/ffmpeg_linux.py (docs/PUBLISHING.md), or publish with -p:TsukiBundleFFmpeg=false to use the system's FFmpeg 9." />
@@ -126,7 +127,7 @@
     <None Include="$(TsukiFFmpegMacDir)FFmpeg-LGPL-2.1.txt" Link="licenses/FFmpeg-LGPL-2.1.txt" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <Target Name="TsukiCheckFFmpegMac"
-          BeforeTargets="PrepareForPublish"
+          BeforeTargets="PrepareForPublish;GetCopyToPublishDirectoryItems"
           Condition="'$(TsukiUsesFFmpeg)' == 'true' and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-')) and (!Exists('$(TsukiFFmpegMacDir)libavutil.61.dylib') or !Exists('$(TsukiFFmpegMacDir)libswresample.7.dylib') or !Exists('$(TsukiFFmpegMacDir)libavcodec.63.dylib') or !Exists('$(TsukiFFmpegMacDir)libavformat.63.dylib') or !Exists('$(TsukiFFmpegMacDir)FFmpeg-SOURCE.txt') or !Exists('$(TsukiFFmpegMacDir)FFmpeg-LICENSE.md') or !Exists('$(TsukiFFmpegMacDir)FFmpeg-LGPL-2.1.txt'))">
     <Error Code="TSUKI003"
            Text="FFmpeg 9 shared libraries for $(RuntimeIdentifier) not found in $(TsukiFFmpegMacDir). On the matching Mac, run bash tools/setup/ffmpeg_macos.sh arm64 (or x64); see docs/PUBLISHING.md. macOS requires the bundled dylibs." />

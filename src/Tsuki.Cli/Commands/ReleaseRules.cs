@@ -778,7 +778,7 @@ public static partial class ReleaseRules
             || name.Equals("Avalonia.Native.dll", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("Avalonia.Native.", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{relativePath} is a Windows or macOS Avalonia library in the Linux folder; reference Avalonia.X11 instead of Avalonia.Desktop";
+            return $"{relativePath} is a Windows or macOS Avalonia library in the Linux folder; reference Avalonia.X11 instead of Avalonia.Desktop, and publish into an empty folder (dotnet publish keeps an earlier publish's files)";
         }
 
         return null;

@@ -983,7 +983,7 @@ public static partial class ReleaseRules
             || name.StartsWith("Avalonia.FreeDesktop.", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Tmds.DBus.Protocol.dll", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{relativePath} is a Windows or Linux launcher library in Tsukihime.app; reference Avalonia.Native instead of Avalonia.Desktop";
+            return $"{relativePath} is a Windows or Linux launcher library in Tsukihime.app; reference Avalonia.Native instead of Avalonia.Desktop, and package a publish made into an empty folder (dotnet publish keeps an earlier publish's files)";
         }
 
         return null;

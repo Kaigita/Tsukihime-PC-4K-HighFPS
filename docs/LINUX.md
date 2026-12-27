@@ -47,6 +47,21 @@ Close the game before using the launcher's update button; it verifies, installs 
 **Add Tsukihime to the application menu** on **Game files** (or **Create** in Play's quick settings) adds an entry that starts the game.
 No .NET SDK is needed to run a self-contained release.
 
+## Wayland
+
+On a Wayland desktop the game runs through XWayland: it asks SDL for X11 first. On native Wayland, v0.1.12 stopped before its
+first picture on one reported system (KDE Plasma, NVIDIA's driver;
+[#19](https://github.com/Take00C/Tsukihime-Native-PC-Port/issues/19)), and the cause is not found yet. To use native Wayland
+anyway, for example when the XWayland window looks wrong on a scaled desktop:
+
+```sh
+SDL_VIDEODRIVER=wayland ./Tsukihime
+```
+
+`./TsukihimeLauncher` started this way passes it on to the game. If your system already sets `SDL_VIDEODRIVER`, or SDL 3's
+`SDL_VIDEO_DRIVER`, which wins, the game follows it: set it to `x11` for XWayland. `last_run.log` names the driver in use
+(`video driver x11`). If native Wayland does not start, please report it with that log and what the terminal printed.
+
 ## Steam Deck
 
 Same Linux download. Not yet tested on a real Deck: please report how it goes.

@@ -112,7 +112,7 @@ public sealed partial class GameAppWiringTests
     {
         // every line that writes one of them sits in a block whose condition keeps Windows out (its log stays v0.1.6's)
         string[] lines = File.ReadAllLines(Path.Combine(Repo.Src, "Tsuki.App", "Play", "GameApp.cs"));
-        string[] marks = ["RunReport.Sdl(", "RunReport.Steam(", "RunReport.WindowState(", "RunReport.PadAtStart(", "RunReport.AudioDevice(", "audioWatch.Note(", "presentWatch.Note(",
+        string[] marks = ["RunReport.Sdl(", "RunReport.VideoDriverOrder(", "RunReport.Steam(", "RunReport.WindowState(", "RunReport.PadAtStart(", "RunReport.AudioDevice(", "audioWatch.Note(", "presentWatch.Note(",
             "window: entered fullscreen", "window: fullscreen refused by SDL", "window mode: SDL refused", "pixels, fullscreen", "the --game folder", "CommandLineFolderMessage(_args"];
         int found = 0;
         for (int i = 0; i < lines.Length; i++)
@@ -140,7 +140,41 @@ public sealed partial class GameAppWiringTests
             Assert.True(gated, $"GameApp.cs line {i + 1} is not behind a Linux/macOS condition: {lines[i].Trim()}");
         }
 
-        Assert.Equal(14, found);
+        Assert.Equal(15, found);
+    }
+
+    // Issue #19: no test run starts video on a desktop that has both an X server and a Wayland compositor, so the order of the two calls is read from the source:
+    // the list of video drivers is handed to SDL before SDL starts video, on the call that starts it
+    [Fact]
+    public void TheVideoDriverOrderIsHandedToSdlBeforeVideoStarts()
+    {
+        string sdl = Whitespace().Replace(LineComment().Replace(File.ReadAllText(Path.Combine(Repo.Src, "Tsuki.Platform", "Sdl.cs")), "$1"), string.Empty);
+        int acquire = sdl.IndexOf("publicstaticvoidAcquire(PlatformSubsystemssubsystems)", StringComparison.Ordinal);
+        int release = sdl.IndexOf("publicstaticvoidRelease(PlatformSubsystemssubsystems)", StringComparison.Ordinal);
+        Assert.True(acquire >= 0 && release > acquire, "Sdl.cs no longer has Acquire before Release");
+        string body = sdl[acquire..release];
+        int asked = body.IndexOf("if((flags&SDL_InitFlags.SDL_INIT_VIDEO)!=0&&SDL_WasInit(SDL_InitFlags.SDL_INIT_VIDEO)==0){AskForVideoDrivers();}", StringComparison.Ordinal);
+        int started = body.IndexOf("SDL_InitSubSystem(flags)", StringComparison.Ordinal);
+        Assert.True(asked >= 0, "Acquire no longer asks for the video drivers when it is about to start video");
+        Assert.True(started > asked, "Acquire starts video before it has asked for the video drivers");
+    }
+
+    // An empty SDL_VIDEODRIVER is still a variable to SDL: it refuses a hint of normal priority while one is set, and would then pick native Wayland by itself
+    // again. No CI job runs with such a variable (a release's checks do, on the real library), so the priority is read from the source
+    [Fact]
+    public void TheVideoDriverOrderIsSetOverAnEmptyVariable()
+    {
+        string sdl = Whitespace().Replace(LineComment().Replace(File.ReadAllText(Path.Combine(Repo.Src, "Tsuki.Platform", "Sdl.cs")), "$1"), string.Empty);
+        Assert.True(sdl.Contains("SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER,order,SDL_HintPriority.SDL_HINT_OVERRIDE)", StringComparison.Ordinal),
+            "Sdl.cs no longer sets the video driver hint with override priority: an empty SDL_VIDEODRIVER would undo the order");
+    }
+
+    // The line under the SDL line says what SDL was asked for and the player's own variable; the driver in use is on the SDL line already
+    [Fact]
+    public void TheVideoDriverOrderLineSaysWhatSdlWasAskedFor()
+    {
+        Assert.True(Code.Value.Contains("RunReport.VideoDriverOrder(Sdl.VideoDriverOrder,VideoDriverChoice.PlayersChoice(Environment.GetEnvironmentVariable))", StringComparison.Ordinal),
+            "GameApp.cs no longer gives the video driver order line what SDL was asked for and the player's own choice");
     }
 
     [Fact]

@@ -17,7 +17,8 @@ public sealed record ReleaseCheckResult(IReadOnlyList<string> Problems, IReadOnl
 /// and its assemblies must carry neither the <c>TsukiPersonalBuild</c> metadata nor a <c>-personal</c> version. The folder must look like a publish of the port
 /// (<c>Tsukihime.exe</c> on Windows, <c>Tsukihime</c> on Linux, or <c>Tsukihime.app</c> on macOS) so that a wrong path fails. No platform may hold a picture
 /// beyond approved branding or game data (<see cref="ReleaseRules.Forbidden"/>); Linux and macOS also check their native programs, libraries and licences
-/// (<see cref="ReleaseRules.CheckLinuxFolder"/>, <see cref="ReleaseRules.CheckMacFolder"/>).
+/// (<see cref="ReleaseRules.CheckLinuxFolder"/>, <see cref="ReleaseRules.CheckMacFolder"/>). No platform may carry another OS's programs or libraries
+/// (GitHub issue #17: <see cref="ReleaseRules.CheckWindowsFolder"/>, <see cref="ReleaseRules.ForeignLinuxFileProblem"/>, <see cref="ReleaseRules.ForeignMacFileProblem"/>).
 /// </summary>
 public static partial class ReleaseCheck
 {

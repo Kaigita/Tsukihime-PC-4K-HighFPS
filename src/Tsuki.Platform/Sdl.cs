@@ -43,10 +43,29 @@ public static class Sdl
     /// <summary>The current SDL video driver ("windows"), or null before video is initialised.</summary>
     public static string? VideoDriver => SDL_GetCurrentVideoDriver();
 
+    /// <summary>The order of video drivers this process asked SDL for (<see cref="VideoDriverChoice"/>), or null: nothing was asked, or video was never started.</summary>
+    public static string? VideoDriverOrder { get; private set; }
+
+    /// <summary>
+    /// Hands SDL the order of <see cref="VideoDriverChoice"/> before video starts (issue #19) and returns it; null where SDL chooses as it always did. The hint is set
+    /// over an empty SDL_VIDEODRIVER, which SDL would read as "choose yourself"; a variable that names a driver is the player's choice and is never overridden.
+    /// </summary>
+    internal static string? AskForVideoDrivers()
+    {
+        string? order = VideoDriverChoice.Preferred(OperatingSystem.IsLinux(), Environment.GetEnvironmentVariable);
+        VideoDriverOrder = order is not null && SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, order, SDL_HintPriority.SDL_HINT_OVERRIDE) ? order : null;
+        return VideoDriverOrder;
+    }
+
     /// <summary>Initialises the subsystems (one reference each); throws with SDL's message on failure.</summary>
     public static void Acquire(PlatformSubsystems subsystems)
     {
         SDL_InitFlags flags = ToFlags(subsystems);
+        if ((flags & SDL_InitFlags.SDL_INIT_VIDEO) != 0 && SDL_WasInit(SDL_InitFlags.SDL_INIT_VIDEO) == 0)
+        {
+            AskForVideoDrivers();           // SDL reads the hint when video starts
+        }
+
         if (flags != 0 && !SDL_InitSubSystem(flags))
         {
             throw new PlatformException($"SDL_InitSubSystem({subsystems}): {SDL_GetError()}");
