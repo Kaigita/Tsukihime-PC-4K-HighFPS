@@ -69,13 +69,19 @@ Run these commands from the repository root to create the virtual environment an
 py -3.14 -m venv .venv
 .venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-dev.txt
 .venv\Scripts\python.exe tools\setup\check_python.py --security-only
-.venv\Scripts\python.exe -m pip_audit --strict --disable-pip --no-deps -r requirements-dev.txt
+.venv\Scripts\python.exe -m pip_audit --strict --disable-pip --no-deps --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r requirements-dev.txt
 ```
 
 Use a supported [Python 3.14 release](https://www.python.org/downloads/) before creating the environment.
 Recreate older environments without `--system-site-packages`. Pins include transitive dependencies;
 binary wheels avoid package build scripts. The gate checks interpreter age, isolation and installed pins.
 Repeat the dependency audit after updates because pins do not track new advisories.
+An advisory the audit skips by name is listed here with the pin it was accepted for. The exception ends when that pin changes, and CI
+(`tools/setup/audit_exceptions.py`) fails once the package index shows a release to move to.
+
+| Advisory | Accepted for | Why |
+|---|---|---|
+| GHSA-rr9w-vmjp-9cg9 | `pillow==13.0.0` | No Pillow release has the fix yet (it is merged for 13.1.0, due 2027-01-02); the tools never call `ImageMath`. |
 
 With `uv` available, update pins by editing `requirements.in` or `requirements-dev.in`, then regenerate with
 `uv pip compile --universal --python-version 3.14 --no-header --no-annotate requirements.in -o requirements.txt`
@@ -120,7 +126,7 @@ Bash on Linux, using a Python 3.14.10 or newer 3.14 interpreter:
 python3.14 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-dev.txt
 .venv/bin/python tools/setup/check_python.py --security-only
-.venv/bin/python -m pip_audit --strict --disable-pip --no-deps -r requirements-dev.txt
+.venv/bin/python -m pip_audit --strict --disable-pip --no-deps --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r requirements-dev.txt
 export TSUKI_GAME_DIR="/path/to/CUSA47999"
 mkdir -p samples
 export PYTHONPATH=tools
