@@ -122,7 +122,7 @@ public sealed class WindowsGameEndTests
         string guard = Method("    private bool ProfileChangeRefused()\n");
         Assert.True(guard.IndexOf("if (_portableBusy)", StringComparison.Ordinal) is >= 0 and var busy && busy < guard.IndexOf("if (!_profileRestartRequired)", StringComparison.Ordinal),
             "ProfileChangeRefused does not refuse while the portable copy runs");
-        Assert.Contains("PlayCommand = new RelayCommand(_ => Play(), _ => !GameRunning && !UpdateBusy && !_portableBusy);", model, StringComparison.Ordinal);
+        Assert.Contains("PlayCommand = new RelayCommand(_ => Play(), _ => !_choosingFolder && !GameRunning && !_portableBusy);", model, StringComparison.Ordinal);
         Assert.Contains("BackupNowCommand = new RelayCommand(_ => BackupNow(), _ => !GameRunning && !_portableBusy);", model, StringComparison.Ordinal);
         Assert.Contains("ImportCommand = new RelayCommand(_ => ImportRequested?.Invoke(), _ => !GameRunning && !_portableBusy);", model, StringComparison.Ordinal);
         string[] set = [.. Method("    private async Task SetPortableSavesAsync(bool enable)\n").Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];

@@ -73,13 +73,13 @@ public sealed partial class WindowsLauncherBoxTests
     }
 
     [Fact]
-    public void TheVerificationModesAreReadBeforeTheArgumentsAndAreTheUsageLinesFour()
+    public void TheVerificationModesAreReadBeforeTheArgumentsAndMatchTheUsageLine()
     {
         string code = File.ReadAllText(AppFile);
         Match modes = Regex.Match(code, @"VerificationModes = \[(?<list>[^\]]*)\];");
         Assert.True(modes.Success, "LauncherApp names its verification modes in one list");
         string[] listed = [.. Regex.Matches(modes.Groups["list"].Value, "\"(--[a-z-]+)\"").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal)];
-        Assert.Equal(["--render", "--selftest", "--stamp-selftest", "--update-selftest"], listed);
+        Assert.Equal(["--render", "--selftest", "--stamp-selftest"], listed);
 
         string usage = Regex.Match(code, "private const string Usage = \"(?<u>[^\"]*)\";").Groups["u"].Value;
         foreach (string mode in listed)

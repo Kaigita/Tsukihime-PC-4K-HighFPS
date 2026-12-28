@@ -56,7 +56,7 @@ public static class UpdateInstaller
     public const string OldSuffix = ".old";
 
     /// <summary>The note a personal build carries beside its programs (src/Tsuki.PersonalIcon.targets, package K28).</summary>
-    public const string PersonalNote = "PERSONAL_BUILD.txt";
+    public const string PersonalNote = LauncherBuild.PersonalNote;
 
     /// <summary>At most this many entries in a release zip (the release has about 280).</summary>
     public const int MaxEntries = 20_000;

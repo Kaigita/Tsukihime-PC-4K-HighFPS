@@ -1,5 +1,13 @@
 # Publishing
 
+## Enhanced 1.0.3 for Windows x64
+
+For this fork use the [Windows packaging recipe](ENHANCED.md#build-from-source).
+Start with a clean tree. Publish the player ZIP, the source ZIP for the exact build,
+the matching FFmpeg source and a checksum list. Verify an extracted copy before posting.
+The Windows launcher has no update feed or automatic installer. The platform notes below
+are retained for the upstream packaging workflows.
+
 This guide covers source publication and Windows/Linux/macOS release archives. Build prerequisites and
 Python tooling are in [CONTRIBUTING.md](../CONTRIBUTING.md#2-how-to-build).
 Run commands from the repository root, using PowerShell on Windows and Bash on Linux or macOS.

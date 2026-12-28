@@ -14,6 +14,12 @@ public sealed record LauncherPaths(string DataDirectory)
     /// <summary>True when this is the profile the game selects without <c>--save-dir</c> (per-user, or portable when its folder exists).</summary>
     public bool IsUserProfile => SameFolder(DataDirectory, ForUser().DataDirectory);
 
+    /// <summary>Self-tests write settings and synthetic saves. Protect both default profiles and existing custom saves.</summary>
+    internal bool SuitableForSelfTest =>
+        !SameFolder(DataDirectory, ProfileDirectory.PerUser())
+        && !SameFolder(DataDirectory, ProfileDirectory.PortableFolder(AppContext.BaseDirectory))
+        && !File.Exists(SaveFile) && !File.Exists(SettingsFile) && !File.Exists(TrophiesFile);
+
     private static bool SameFolder(string a, string b)
     {
         try

@@ -100,8 +100,10 @@ public sealed class SettingsSharingTests : IDisposable
         Assert.Equal([AppSettings.FileName], Directory.GetFiles(_dir).Select(Path.GetFileName));
     }
 
-    [Fact]
-    public void AReadingInTheInstantOfAReplaceWaitsForTheNewFile()
+    [Theory]
+    [InlineData(".tmp")]
+    [InlineData(".0ab123ef.tmp")]
+    public void AReadingInTheInstantOfAReplaceWaitsForTheNewFile(string suffix)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -111,7 +113,7 @@ public sealed class SettingsSharingTests : IDisposable
         // The instant inside a writer's File.Replace: the old file has left, the new one still lies beside the name as the writer's temporary file, and a helper
         // thread moves it in a moment after the reading began. The reading waits about a tenth of a second; a helper the machine kept from running for longer
         // than that proves nothing about the reading, so then the whole thing is done again.
-        string temp = SettingsPath + ".tmp";
+        string temp = SettingsPath + suffix;
         for (int round = 0; ; round++)
         {
             File.Delete(SettingsPath);
@@ -328,7 +330,7 @@ public sealed class SettingsSharingTests : IDisposable
     }
 
     [Fact]
-    public void ATemporaryFileAStoppedProgramLeftIsNotWaitedForAndTheNextWriteTakesItsPlace()
+    public void AStaleLegacyTemporaryFileNeitherBlocksNorGetsOverwrittenByTheNextSave()
     {
         // settings.ini.tmp and no settings.ini: a program stopped between writing and moving. That is "no file": the defaults. While the temporary file is a
         // moment old the reading takes it for a write under way and looks again and again for its tenth of a second (Windows, where a replace has an instant
@@ -376,6 +378,7 @@ public sealed class SettingsSharingTests : IDisposable
 
         Assert.True(AppSettings.Update(SettingsPath, s => s with { TrophyNotice = false }));
         Assert.Equal(new AppSettingsData(TrophyNotice: false), AppSettings.Load(SettingsPath));
-        Assert.Equal([AppSettings.FileName], Directory.GetFiles(_dir).Select(Path.GetFileName));
+        Assert.Equal("prompts=xbox\n", File.ReadAllText(SettingsPath + ".tmp"));
+        Assert.Equal([AppSettings.FileName, AppSettings.FileName + ".tmp"], Directory.GetFiles(_dir).Select(Path.GetFileName).Order());
     }
 }

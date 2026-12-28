@@ -180,10 +180,7 @@ public sealed class PortFeaturesAppTests : IDisposable
     public void TheScreenshotKeyWritesThePresentedFrameAtTheWindowsSizeWithoutTheToastAndShowsTheToastAfterwards(bool enhance4K)
     {
         string save = StartedProfile("profile-shot");
-        if (enhance4K)
-        {
-            AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(Enhance4K: true));
-        }
+        Assert.True(AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(Enhance4K: enhance4K)));
 
         string folder = Path.Combine(save, "pictures");
         // on the config screen (a still): a frame shot before anything, the key, the toast up at 1040, the key again (its capture must not show the first toast), a frame shot with the toast up

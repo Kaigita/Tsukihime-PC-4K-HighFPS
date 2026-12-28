@@ -40,7 +40,7 @@ public static class PortableProfile
             return new(false, false, enable ? "The portable profile is already in use." : "The per-user profile is already in use.");
         }
 
-        if ((writableProbe ?? UpdateInstaller.ProbeWritable)(programDirectory) is { } problem)
+        if ((writableProbe ?? SaveTools.ProbeWritable)(programDirectory) is { } problem)
         {
             return new(false, false, "The program folder cannot be written by your account. Move the programs to a folder of your own before using portable saves. " + problem);
         }

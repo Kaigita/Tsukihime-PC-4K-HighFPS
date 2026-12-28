@@ -18,7 +18,8 @@ FFmpeg source commit: e47273f4d9 on release/9.0, 11 commits after n9.0.1. The n9
 Source: https://github.com/FFmpeg/FFmpeg/commit/e47273f4d9
 Source archive: https://github.com/FFmpeg/FFmpeg/archive/e47273f4d9.tar.gz
 Build scripts: https://github.com/BtbN/FFmpeg-Builds as used for that autobuild (./build.sh win64 lgpl-shared 9.0, --extra-version=20260831).
-BtbN's archive contains the binaries, not the FFmpeg source, and this port's download contains neither; get the source from the links above.
+The Windows player ZIP includes the four DLLs. FFmpeg-e47273f4d9-source.tar.gz is distributed separately alongside that ZIP.
+Full source revision: e47273f4d9227152dcbf543cebaf9e2430ddbcc4.
 
 The port loads the DLLs dynamically through the FFmpeg.AutoGen bindings, MIT, so they can be replaced by another build of the
 same major versions, as the LGPL asks.

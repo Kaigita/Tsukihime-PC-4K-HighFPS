@@ -24,14 +24,14 @@
           <Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
         </Grid>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,11,18,12">
-          <TextBlock x:Name="NameText" Text="{Binding Name}" Style="{StaticResource RowTitle}" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
+          <TextBlock x:Name="NameText" Text="{local:UiLabel Name}" Style="{StaticResource RowTitle}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{local:UiLabel Detail}" Style="{StaticResource Muted}" Margin="0,2,0,0"/>
         </StackPanel>
         <StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="118">
-          <TextBlock x:Name="GradeText" Text="{Binding GradeLabel}" Foreground="{Binding GradeBrush}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+          <TextBlock x:Name="GradeText" Text="{local:UiLabel GradeLabel}" Foreground="{Binding GradeBrush}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,3,0,0">
             <TextBlock x:Name="StateGlyph" Style="{StaticResource IconText}" Text="&#xE73E;" FontSize="11" Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,1,6,0"/>
-            <TextBlock x:Name="StateText" Text="{Binding StateLabel}" FontSize="12" Foreground="#B9C3E3" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StateText" Text="{local:UiLabel StateLabel}" FontSize="12" Foreground="#B9C3E3" VerticalAlignment="Center"/>
           </StackPanel>
         </StackPanel>
         <Rectangle Grid.ColumnSpan="3" Height="1" Fill="{StaticResource DividerBrush}" VerticalAlignment="Bottom"/>
@@ -51,8 +51,8 @@
 
   <ScrollViewer x:Name="Scroll" Style="{StaticResource PageScroll}">
     <StackPanel Margin="0,0,0,24">
-      <views:PageHeader Overline="{x:Static core:LauncherTexts.AchievementsOverline}" Title="{x:Static core:LauncherTexts.AchievementsHeading}"
-                        Description="{x:Static core:LauncherTexts.AchievementsDescription}"/>
+      <views:PageHeader Overline="{DynamicResource Ui.AchievementsOverline}" Title="{DynamicResource Ui.AchievementsHeading}"
+                        Description="{DynamicResource Ui.AchievementsDescription}"/>
 
       <!--
         the summary: the earned share, the count, and the emblems of the four grades with how many of each are earned. A little tighter than a card of another
@@ -61,7 +61,7 @@
       -->
       <Border x:Name="SummaryCard" Style="{StaticResource Card}" Padding="22,18,22,16">
         <StackPanel>
-          <local:TrackedText Text="{x:Static core:LauncherTexts.AchievementsProgressCaps}" Style="{StaticResource SmallCaps}"/>
+          <local:TrackedText Text="{DynamicResource Ui.AchievementsProgressCaps}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,10"/>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -74,7 +74,7 @@
                 <TextBlock Text="{Binding AchievementCountLine}" Foreground="{StaticResource MutedBrush}" FontSize="14" VerticalAlignment="Bottom" Margin="14,0,0,11"/>
               </StackPanel>
               <ProgressBar Style="{StaticResource MoonProgress}" Value="{Binding AchievementPercent, Mode=OneWay}" Minimum="0" Maximum="100" Margin="0,6,0,2"
-                           AutomationProperties.Name="{x:Static core:LauncherTexts.AchievementsTitle}"/>
+                           AutomationProperties.Name="{DynamicResource Ui.AchievementsTitle}"/>
             </StackPanel>
             <ItemsControl Grid.Column="1" ItemsSource="{Binding AchievementGrades}" Focusable="False" VerticalAlignment="Center">
               <ItemsControl.ItemsPanel>
@@ -88,7 +88,7 @@
                   <StackPanel Width="76">
                     <Image Source="{Binding Picture}" Width="40" Height="40" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding Count}" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedBrush}" FontSize="11.5" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{local:UiLabel Label}" Foreground="{StaticResource MutedBrush}" FontSize="11.5" HorizontalAlignment="Center"/>
                   </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -106,15 +106,15 @@
       -->
       <Border x:Name="NoticeCard" Style="{StaticResource Card}" Margin="0,18,0,0" Padding="22,18,22,16">
         <StackPanel>
-          <local:TrackedText Text="{x:Static core:LauncherTexts.AchievementsNoticeCaps}" Style="{StaticResource SmallCaps}"/>
+          <local:TrackedText Text="{DynamicResource Ui.AchievementsNoticeCaps}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,4"/>
-          <HeaderedContentControl x:Name="NoticeRow" Style="{StaticResource CompactSettingRow}" Header="{x:Static core:LauncherTexts.AchievementsNoticeLabel}" Tag="{x:Static core:LauncherTexts.AchievementsNoticeDescription}">
-            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding TrophyNotice, Mode=TwoWay}" AutomationProperties.Name="{x:Static core:LauncherTexts.AchievementsNoticeLabel}"/>
+          <HeaderedContentControl x:Name="NoticeRow" Style="{StaticResource CompactSettingRow}" Header="{DynamicResource Ui.AchievementsNoticeLabel}" Tag="{DynamicResource Ui.AchievementsNoticeDescription}">
+            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding TrophyNotice, Mode=TwoWay}" AutomationProperties.Name="{DynamicResource Ui.AchievementsNoticeLabel}"/>
           </HeaderedContentControl>
-          <HeaderedContentControl x:Name="SoundRow" Style="{StaticResource CompactSettingRow}" Header="{x:Static core:LauncherTexts.AchievementsSoundLabel}" Tag="{x:Static core:LauncherTexts.AchievementsSoundDescription}">
-            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding TrophySound, Mode=TwoWay}" AutomationProperties.Name="{x:Static core:LauncherTexts.AchievementsSoundLabel}"/>
+          <HeaderedContentControl x:Name="SoundRow" Style="{StaticResource CompactSettingRow}" Header="{DynamicResource Ui.AchievementsSoundLabel}" Tag="{DynamicResource Ui.AchievementsSoundDescription}">
+            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding TrophySound, Mode=TwoWay}" AutomationProperties.Name="{DynamicResource Ui.AchievementsSoundLabel}"/>
           </HeaderedContentControl>
-          <TextBlock x:Name="FileNote" Style="{StaticResource Muted}" Margin="0,10,0,0" Text="{x:Static core:LauncherTexts.AchievementsFileNote}"/>
+          <TextBlock x:Name="FileNote" Style="{StaticResource Muted}" Margin="0,10,0,0" Text="{DynamicResource Ui.AchievementsFileNote}"/>
         </StackPanel>
       </Border>
 
@@ -132,7 +132,7 @@
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
           <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" FontSize="13" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
-          <TextBlock Grid.Column="1" Text="{x:Static core:LauncherTexts.AchievementsDamagedNote}" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#F2E3B8"/>
+          <TextBlock Grid.Column="1" Text="{DynamicResource Ui.AchievementsDamagedNote}" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#F2E3B8"/>
         </Grid>
       </Border>
 
@@ -145,18 +145,24 @@
             <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
           <TextBlock Style="{StaticResource IconText}" Text="&#xE946;" FontSize="13" Foreground="{StaticResource MoonPaleBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
-          <TextBlock Grid.Column="1" Text="{x:Static core:LauncherTexts.AchievementsNoGameNote}" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#B9C3E3"/>
-          <Button Grid.Column="2" Content="{x:Static core:LauncherTexts.AchievementsOpenGameFiles}" Style="{StaticResource LinkButton}" Command="{Binding FixCommand}" CommandParameter="{x:Static core:LauncherPage.GameFiles}" VerticalAlignment="Center" Margin="16,0,2,0"/>
+          <TextBlock Grid.Column="1" Text="{DynamicResource Ui.AchievementsNoGameNote}" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#B9C3E3"/>
+          <Button Grid.Column="2" Content="{DynamicResource Ui.AchievementsOpenGameFiles}" Style="{StaticResource LinkButton}" Command="{Binding FixCommand}" CommandParameter="{x:Static core:LauncherPage.GameFiles}" VerticalAlignment="Center" Margin="16,0,2,0"/>
         </Grid>
       </Border>
 
       <!-- the list: the three tabs with their counts, then one row per achievement of the tab on show -->
       <Border x:Name="ListCard" Style="{StaticResource Card}" Margin="0,18,0,0" Padding="22,18,22,6">
         <StackPanel>
-          <ListBox x:Name="Tabs" Style="{StaticResource Segmented}" ItemsSource="{Binding AchievementTabs}" SelectedItem="{Binding SelectedAchievementTab, Mode=TwoWay}" DisplayMemberPath="Label"
-                   HorizontalAlignment="Left" Width="400" AutomationProperties.Name="{x:Static core:LauncherTexts.AchievementsTitle}"/>
+          <ListBox x:Name="Tabs" Style="{StaticResource Segmented}" ItemsSource="{Binding AchievementTabs}" SelectedItem="{Binding SelectedAchievementTab, Mode=TwoWay}"
+                   HorizontalAlignment="Left" Width="400" AutomationProperties.Name="{DynamicResource Ui.AchievementsTitle}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{local:UiLabel Label}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,16,0,0"/>
-          <TextBlock x:Name="EmptyText" Text="{Binding AchievementsEmptyText}" Style="{StaticResource Muted}" Margin="0,20,0,18" Visibility="{Binding NoAchievementRows, Converter={StaticResource B2V}}"/>
+          <TextBlock x:Name="EmptyText" Text="{local:UiLabel AchievementsEmptyText}" Style="{StaticResource Muted}" Margin="0,20,0,18" Visibility="{Binding NoAchievementRows, Converter={StaticResource B2V}}"/>
           <ItemsControl x:Name="Rows" ItemsSource="{Binding AchievementRows}" ItemTemplate="{StaticResource AchievementRowTemplate}" Focusable="False"/>
         </StackPanel>
       </Border>

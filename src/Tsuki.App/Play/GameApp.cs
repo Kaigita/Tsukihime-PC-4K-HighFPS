@@ -945,7 +945,7 @@ internal sealed class GameApp : IDisposable
             _compositor = new GpuCompositor(_device.Gl, Viewport.CanvasWidth, Viewport.CanvasHeight);
         }
         _log.WriteLine($"render: {_compositor.Width} x {_compositor.Height} (canvas scale {scale}x)");
-        _log.WriteLine($"enhancements: 4K={_startup.Data.Enhance4K == true}, high_frame_rate={_startup.Data.HighFrameRate == true}, frame_limit={_startup.Data.FrameLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "auto"}");
+        _log.WriteLine($"enhancements: 4K={scale == 2}, high_frame_rate={_startup.Data.HighFrameRateOn}, frame_limit={_startup.Data.FrameLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "auto"}");
         // Allow two more scene sets on large dedicated adapters. Keep the spare pool bounded.
         (long Bytes, string Name)? adapter = VideoMemory.Dedicated(_device.Info.ToString());
         long cacheCap = VideoMemory.CacheCapacity(adapter?.Bytes);

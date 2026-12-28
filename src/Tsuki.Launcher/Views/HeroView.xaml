@@ -92,7 +92,7 @@
       </Rectangle>
 
       <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="38,0,0,0">
-        <local:TrackedText Text="NATIVE PORT  ·  WINDOWS" Style="{StaticResource SmallCaps}" FontSize="11.5" Tracking="2.6" Visibility="{Binding MaintenanceVisibility}"/>
+        <local:TrackedText Text="{DynamicResource Ui.Native}" Style="{StaticResource SmallCaps}" FontSize="11.5" Tracking="2.6" Visibility="{Binding MaintenanceVisibility}"/>
         <Grid Margin="0,4,0,0">
           <!-- the title in the serif, until the game's own logo cell can be read -->
           <Viewbox Visibility="{Binding TitleTextVisibility}" MaxWidth="{Binding Width, ElementName=Logo}"

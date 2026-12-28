@@ -171,7 +171,10 @@ public sealed partial class SetupGuideTests
         XElement? button = page.Descendants(x + "Button").FirstOrDefault(b => ((string?)b.Attribute("Command"))?.Contains("OpenGuideCommand", StringComparison.Ordinal) == true);
         Assert.NotNull(button);
         Assert.Contains("guide", (string?)button.Attribute("Content") ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(page.Descendants(x + "TextBlock"), t => ((string?)t.Attribute("Text"))?.Contains(GameLauncher.SetupGuideFileName, StringComparison.Ordinal) == true);
+        Assert.Contains(page.Descendants(x + "TextBlock"), t => (string?)t.Attribute("Text") == "{DynamicResource Ui.GuideHelp}");
+        var help = UiCatalog.Resources.Single(r => r.Key == "GuideHelp");
+        Assert.Contains(GameLauncher.SetupGuideFileName, help.English, StringComparison.Ordinal);
+        Assert.Contains(GameLauncher.SetupGuideFileName, help.Chinese, StringComparison.Ordinal);
         // the view model (WPF, not compiled into these tests): the command and the path it opens, pinned in its source
         string model = File.ReadAllText(Path.Combine(Repo.Src, "Tsuki.Launcher", "LauncherModel.cs"));
         Assert.Contains("public ICommand OpenGuideCommand { get; }", model, StringComparison.Ordinal);

@@ -107,7 +107,7 @@ public static class ReadyCheck
 
         rows.Add(saves.WriteError is not null || saves.Error is not null
             ? new ReadyRow("Saves", saves.Describe(), CheckState.Warning, LauncherPage.Saves)
-            : new ReadyRow("Saves", saves.Exists ? saves.Describe() + " in %APPDATA%\\Tsuki" : saves.Describe(), CheckState.Ok));
+            : new ReadyRow("Saves", saves.Describe(), CheckState.Ok));
         return rows;
     }
 

@@ -267,8 +267,9 @@ public sealed class ControllersRefreshTests
     {
         string launcher = Path.Combine(Repo.Src, "Tsuki.Launcher");
         string model = File.ReadAllText(Path.Combine(launcher, "LauncherModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
-        int start = model.IndexOf("    public async Task RefreshAsync()\n    {\n", StringComparison.Ordinal);
-        Assert.True(start >= 0, "RefreshAsync is not in LauncherModel.cs");
+        int start = model.IndexOf("    private async Task RefreshFolderAsync(GameFolderInfo? inspected)\n    {\n", StringComparison.Ordinal);
+        Assert.Contains("public Task RefreshAsync() => RefreshFolderAsync(null);", model, StringComparison.Ordinal);
+        Assert.True(start >= 0, "RefreshFolderAsync is not in LauncherModel.cs");
         int end = model.IndexOf("\n    }\n", start, StringComparison.Ordinal);
         string refresh = model[start..end];
 

@@ -1,11 +1,21 @@
 # Tsukihime PC port: the player's setup guide (セットアップガイド)
 
-**This Windows build uses the original launcher.** Open `TsukihimeLauncher.exe` and press **PLAY**.
-The two switches on Play are off until you enable them. 1080p → 4K enhancement doubles
+**This Windows build extends the original launcher.** Open `TsukihimeLauncher.exe` and press **PLAY**.
+Both enhancements start enabled. Previous choices are kept. 1080p → 4K enhancement doubles
 the internal render dimensions. High frame rate enables Auto, presets of 90, 120, 144, 160 and
 240 FPS, or any whole number from 61 to 240. Enter confirms a typed value and Esc cancels it.
 The display limits the target and game logic stays at 60 Hz. The original quick settings remain.
-Installing an upstream release replaces these enhancements.
+The upper-right language button switches the launcher between English and Simplified Chinese.
+It follows the Windows UI language on first use, with English as the fallback. A manual
+choice is saved per profile in launcher.locale, separately from the game language.
+This Windows build has no online updater. Install new versions manually using the ZIP.
+
+Windows 增强版快速入门
+
+完整解压 Windows x64 包，运行 TsukihimeLauncher.exe。在「游戏文件」页选择你自己的 PS4 游戏目录，
+然后回到首页启动。右上角可切换中文和英文，游戏语言单独设置。4K 和高帧率默认开启，帧率自动跟随
+显示器，最高 240 FPS。已有配置会保留。此版没有在线更新，请手动更换程序包。普通配置位于
+%APPDATA%\Tsuki，便携模式请将整个 save 文件夹复制到新程序旁。详细说明见 docs/ENHANCED.md。
 
 Paths are given for Windows. The [Linux guide](LINUX.md) and [macOS guide](MACOS.md) give the
 paths, requirements and notes for those systems.
@@ -132,12 +142,11 @@ Failed checks list missing or damaged files; section 7 gives remedies.
 Extract the whole archive into a folder you can write to, for example `D:\Tsukihime PC port\`.
 Keep `TsukihimeLauncher.exe`, `Tsukihime.exe`, their runtime and native libraries, `README.md`,
 `SETUP_GUIDE.txt`, `docs\` and `licenses\` together. There is no installer or registry setup.
-Check for updates looks for upstream builds. On this Windows edition the launch-time check is off by default.
-Installing an upstream build removes the enhancements. After confirmation the launcher checks the download against its
-`SHA256SUMS.txt`, replaces the program files and restarts. A folder your account cannot change (such as
-`C:\Program Files`) cannot update itself: close both programs and extract the new archive over the old
-program folder or into a new folder. Your existing `%APPDATA%\Tsuki` saves, settings and remembered game
-folder remain separate.
+For a manual upgrade, close both programs, back up your profile and extract the full Windows
+ZIP into a new writable folder. A normal profile stays in %APPDATA%\Tsuki. In portable mode,
+copy the entire save folder beside the new programs before opening the launcher. If the
+game folder was relative, check its location on Game files after moving the programs.
+Use an Enhanced ZIP to retain the enhancements. The game files are always supplied separately.
 
 The programs are unsigned. If Windows SmartScreen blocks a download you trust, **More info > Run anyway**
 starts it. This notice identifies an unknown publisher; it is not a security assessment of the build.
@@ -293,7 +302,7 @@ On Windows and Linux, an existing `save\` folder beside the programs is the prof
 launchers instead. macOS keeps Application Support. `--save-dir` and `--data` take precedence. **Saves >
 Keep saves next to the program (portable)** backs up, copies and byte-verifies the profile in either direction.
 Close the game first, use a writable program folder, and reopen the launcher after switching. Turning off copies
-back and keeps the portable copy in `save-backup-<date>-<time>\`. Updates never touch `save\`.
+back and keeps the portable copy in `save-backup-<date>-<time>\`. Keep the portable profile when moving the programs.
 
 | File | Purpose |
 |---|---|
@@ -466,9 +475,10 @@ comment; unknown keys and bad values are ignored.
 | `window` | `1600x900` (640x360 up to 16384x16384) | The window's size when not fullscreen (default `1600x900`; clamped to 90 % of the monitor's work area) |
 | `monitor` | `x,y` | The monitor to open on, by the top-left corner of its desktop area (`0,0`, `1920,0`, `-2560,0`) |
 | `vsync` | `on`, `off` | Wait for the monitor's refresh (default `on`) |
-| `enhance_4k` | `on`, `off` | 3840 × 2160 internal rendering when on. Default off (1920 × 1080). |
-| `high_frame_rate` | `on`, `off` | Enables motion sampling above 60 Hz. Default off. |
+| `enhance_4k` | `on`, `off` | 3840 × 2160 internal rendering by default. Off uses 1920 × 1080. |
+| `high_frame_rate` | `on`, `off` | Motion sampling above 60 Hz is on by default. |
 | `frame_limit` | `auto`, `61` to `240` | Cap while high frame rate is enabled. Auto follows the display up to 240 Hz. |
+| `update_check` | Legacy Unix preference | Preserved for compatibility. Windows ignores this key and uses manual ZIP upgrades. |
 | `mute_in_background` | `on`, `off` | Config > Sound > Mute in Background (default `off`) |
 | `copy_text` | `on`, `off` | Config > System > Copy Text to Clipboard (default `off`) |
 | `text_hooker` | `on`, `off` | Config > System > Text Hooker Output (default `on`) |
@@ -478,7 +488,6 @@ comment; unknown keys and bad values are ignored.
 | `screenshot_notice` | `on`, `off` | Config > System > Screenshot Notify (default `on`) |
 | `trophy_notice` | `on`, `off` | Config > System > Achievement Notify and the launcher's Achievements page (default `off`; achievements are recorded either way) |
 | `trophy_sound` | `on`, `off` | Config > System > Achievement Sound and the launcher's Achievements page: a short chime with the message, only while `trophy_notice` is `on` (default `off`) |
-| `update_check` | `on`, `off` | The launcher's Help & about > Check for updates when the launcher starts (default `off` in the enhanced Windows launcher) |
 | `arcueid_icon` | `on`, `off` | The launcher's Help & about > Show Arcueid on the program icons (default `off` in the enhanced Windows launcher) |
 
 ## Appendix B: starting the game from a command line (コマンドライン)

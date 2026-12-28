@@ -21,23 +21,24 @@ public sealed partial class LauncherModel
     /// <summary>Long explanations from the original launcher, available with --maintenance.</summary>
     public Visibility MaintenanceVisibility => LocalEdition ? Visibility.Collapsed : Visibility.Visible;
 
-    /// <summary>Do not allow the regular Update button to silently install a different build.</summary>
-    public bool AllowDefaultUpdate => !LocalEdition;
-
     /// <summary>Whether to render at 3840 by 2160, independently of the window size.</summary>
-    public bool Enhance4K => _profile.Settings.Enhance4K == true;
+    public bool Enhance4K => _profile.Settings.Enhance4KOn;
 
     /// <summary>Whether to sample motion between logic ticks.</summary>
-    public bool HighFrameRate => _profile.Settings.HighFrameRate == true;
+    public bool HighFrameRate => _profile.Settings.HighFrameRateOn;
 
     /// <summary>The combo accepts these presets and any valid whole-number limit.</summary>
-    public IReadOnlyList<string> FrameRateOptions { get; } = ["Auto", "90", "120", "144", "160", "240"];
+    public IReadOnlyList<string> FrameRateOptions => Chinese ? ChineseOptions : EnglishOptions;
+
+    private static readonly string[] EnglishOptions = ["Auto", "90", "120", "144", "160", "240"];
+    private static readonly string[] ChineseOptions = ["自动", "90", "120", "144", "160", "240"];
 
     /// <summary>The user's cap, preserved even when high refresh is disabled.</summary>
-    public string FrameLimitText => _profile.Settings.FrameLimit?.ToString(CultureInfo.InvariantCulture) ?? "Auto";
+    public string FrameLimitText => _profile.Settings.FrameLimit?.ToString(CultureInfo.InvariantCulture) ?? FrameRateOptions[0];
 
     /// <summary>The display may be slower than the requested cap.</summary>
-    public string FrameLimitTip => "Auto or 61–240 FPS" + (_screenHz is { } hz ? $" · Display {hz} Hz" : "");
+    public string FrameLimitTip => (Chinese ? "自动或 61–240 FPS" : "Auto or 61–240 FPS")
+        + (_screenHz is { } hz ? (Chinese ? $" · 显示器 {hz} Hz" : $" · Display {hz} Hz") : string.Empty);
 
     /// <summary>Keep the original launcher and the game from racing an enhancement change.</summary>
     public bool CanEditGraphics => LocalEdition && _graphicsReady && !_graphicsLocked && !_portableBusy && !_profileRestartRequired;
@@ -77,7 +78,7 @@ public sealed partial class LauncherModel
             return;
         }
 
-        if (!AppSettings.TryFrameLimit(value, out int? limit))
+        if (!AppSettings.TryFrameLimit(value.Trim() == "自动" ? "Auto" : value, out int? limit))
         {
             ShowToast("Choose Auto or enter 61–240 FPS.");
         }

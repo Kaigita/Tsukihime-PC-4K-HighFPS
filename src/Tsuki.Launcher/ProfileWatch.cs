@@ -72,9 +72,6 @@ public sealed record ProfileReading(ProfilePoll Poll, SettingsFileState Settings
 /// <summary>When the settings pages have to follow the profile's files, and what they show then. Used from one thread (the window's); <see cref="Take"/> runs on another.</summary>
 public sealed class ProfileWatch
 {
-    // how old a writer's temporary file may be to count as a write under way (AppSettings' own rule)
-    private static readonly TimeSpan WriteUnderWay = TimeSpan.FromSeconds(5);
-
     private readonly LauncherPaths _paths;
     private ProfileLook _shown;
     private FileLook? _saveInDoubt;
@@ -209,24 +206,11 @@ public sealed class ProfileWatch
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            return looked.Exists || BeingWritten(path) ? SettingsFileState.Unreadable : SettingsFileState.Missing;
+            return looked.Exists || AppSettings.WriteUnderWay(path) ? SettingsFileState.Unreadable : SettingsFileState.Missing;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException)
         {
             return SettingsFileState.Unreadable;
-        }
-    }
-
-    private static bool BeingWritten(string path)
-    {
-        try
-        {
-            string temp = path + ".tmp";
-            return File.Exists(temp) && DateTime.UtcNow - File.GetLastWriteTimeUtc(temp) < WriteUnderWay;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
-        {
-            return false;
         }
     }
 }

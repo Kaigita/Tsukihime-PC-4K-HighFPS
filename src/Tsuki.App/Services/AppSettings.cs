@@ -31,7 +31,7 @@ public readonly record struct MonitorOrigin(int X, int Y)
 /// <param name="TextWebSocket"><c>text_websocket=</c> (package K23): a WebSocket on 127.0.0.1 broadcasts each new line (off when the key is absent).</param>
 /// <param name="TextWebSocketPort"><c>text_websocket_port=</c> (package K23): the WebSocket's port, 1..65535 (6677 when the key is absent).</param>
 /// <param name="ScreenshotNotice"><c>screenshot_notice=</c> (package K24): the short "Screenshot saved" notice after F12 (on when the key is absent).</param>
-/// <param name="UpdateCheck"><c>update_check=</c>: check for upstream releases at startup. The enhanced launcher defaults to off.</param>
+/// <param name="UpdateCheck"><c>update_check=</c>: legacy Unix launcher preference. The enhanced Windows launcher preserves the key and never checks for updates.</param>
 /// <param name="ArcueidIcon"><c>arcueid_icon=</c>: apply or restore the program icons. The enhanced launcher leaves both executables alone when this key is absent.</param>
 /// <param name="TextWebSocketOrigin"><c>text_websocket_origin=</c> (GitHub PR #4): the one browser page's ASCII HTTP or HTTPS origin the WebSocket trusts. Absent means
 /// <see cref="DefaultTextWebSocketOrigin"/>, texthooker-ui's page (v0.1.5 and earlier let every page in). Clients with no Origin, or with the server's own
@@ -40,8 +40,8 @@ public readonly record struct MonitorOrigin(int X, int Y)
 /// <param name="RememberedFullscreen"><c>display_mode=</c>: the player's explicit F11 or Config Display Mode choice; absent means no choice was made.</param>
 /// <param name="TrophyNotice"><c>trophy_notice=</c> (v0.1.9): the notice in the game when an achievement is earned (off when the key is absent: <see cref="TrophyNoticeOn"/>). Off only hides the notice: the achievement is still recorded.</param>
 /// <param name="TrophySound"><c>trophy_sound=</c> (v0.1.9): a short chime as an achievement's notice comes in (off when the key is absent: <see cref="TrophySoundOn"/>). It sounds only while the notice is on too.</param>
-/// <param name="Enhance4K">Explicit opt-in to a double-resolution canvas. The window size stays independent.</param>
-/// <param name="HighFrameRate">Explicit opt-in to motion sampling between 60 Hz simulation steps.</param>
+/// <param name="Enhance4K">Optional override for the double-resolution canvas. Independent of the window.</param>
+/// <param name="HighFrameRate">Optional override for motion sampling between 60 Hz simulation steps.</param>
 /// <param name="FrameLimit">Remembered high-refresh ceiling. Null follows the screen up to 240 Hz.</param>
 public readonly record struct AppSettingsData(
     PromptSetting Prompts = PromptSetting.Auto,
@@ -67,8 +67,14 @@ public readonly record struct AppSettingsData(
     bool? HighFrameRate = null,
     int? FrameLimit = null)
 {
+    /// <summary>Keep null distinct from an explicit user choice, including on a fresh profile.</summary>
+    public bool Enhance4KOn => Enhance4K ?? true;
+
+    /// <summary>Use the active refresh rate when no high-frame-rate preference was saved.</summary>
+    public bool HighFrameRateOn => HighFrameRate ?? true;
+
     /// <summary>Only the two exact integer canvas scales are supported.</summary>
-    public int RenderScale => Enhance4K == true ? 2 : 1;
+    public int RenderScale => Enhance4KOn ? 2 : 1;
 
     /// <summary>Smallest whole-number cap above the normal 60 Hz cadence.</summary>
     public const int MinimumFrameLimit = 61;
@@ -84,7 +90,7 @@ public readonly record struct AppSettingsData(
             return 60f;
         }
 
-        int cap = HighFrameRate != true ? 60
+        int cap = !HighFrameRateOn ? 60
             : FrameLimit is >= MinimumFrameLimit and <= MaximumFrameLimit ? FrameLimit.Value : MaximumFrameLimit;
         return Math.Min(hz, cap);
     }
@@ -283,8 +289,7 @@ public static class AppSettings
                 case "vsync" when TryParseSwitch(value, out bool vsync):
                     data = data with { VSync = vsync };
                     break;
-                // Old builds wrote render_height=2160 and frame_limit=auto by default. Neither key
-                // implies consent to enable an enhancement. A valid old cap can still be reused.
+                // Only the two switches override the defaults. A valid old cap can still be reused.
                 case "enhance_4k" when TryParseSwitch(value, out bool uhd):
                     data = data with { Enhance4K = uhd };
                     break;
@@ -443,7 +448,7 @@ public static class AppSettings
 
         if (data.UpdateCheck is { } check)
         {
-            text.Append("# update_check: on (the default) lets the launcher look for a newer release on GitHub when it starts; off checks only when you press Check now (Help & about)\n");
+            text.Append("# update_check: legacy Unix preference, ignored by the enhanced Windows launcher\n");
             text.Append(CultureInfo.InvariantCulture, $"update_check={(check ? "on" : "off")}\n");
         }
 
@@ -534,11 +539,19 @@ public static class AppSettings
             return false;
         }
 
-        string temp = path + ".tmp";
+        // Each writer owns its temporary file. A previous interrupted save may already have left settings.ini.tmp.
+        string temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        bool created = false;
         bool replacing = false;
         try
         {
-            File.WriteAllText(temp, text);
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                using var writer = new StreamWriter(stream);
+                writer.Write(text);
+            }
+
             if (!TryMoveOver(temp, path))
             {
                 replacing = true;
@@ -558,7 +571,10 @@ public static class AppSettings
                     return true;
                 }
 
-                File.Delete(temp);
+                if (created)
+                {
+                    File.Delete(temp);
+                }
             }
             catch (Exception inner) when (inner is IOException or UnauthorizedAccessException)
             {
@@ -642,17 +658,24 @@ public static class AppSettings
     }
 
     // true when a temporary file written a moment ago lies beside the name (an old one is what a stopped program left, and is not waited for)
-    private static bool WriteUnderWay(string path)
+    internal static bool WriteUnderWay(string path)
     {
         try
         {
-            string temp = path + ".tmp";
-            return File.Exists(temp) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(temp)).Duration() < TimeSpan.FromSeconds(WriteUnderWaySeconds);
+            // Recognise an older writer as well. Only enumerate on a missing settings file.
+            string full = Path.GetFullPath(path);
+            string legacy = full + ".tmp";
+            return (File.Exists(legacy) && Recent(legacy))
+                || (Path.GetDirectoryName(full) is { } dir
+                    && Directory.EnumerateFiles(dir, Path.GetFileName(full) + ".????????.tmp").Any(Recent));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
             return false;
         }
+
+        static bool Recent(string file) =>
+            (DateTime.UtcNow - File.GetLastWriteTimeUtc(file)).Duration() < TimeSpan.FromSeconds(WriteUnderWaySeconds);
     }
 
     // Moves the temporary file over the file. False when the file is there and the move stayed refused for MoveMilliseconds (somebody holds it open); a move

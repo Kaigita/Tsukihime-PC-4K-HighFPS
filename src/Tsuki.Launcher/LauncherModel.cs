@@ -67,7 +67,22 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
     private readonly LauncherPaths _paths;
     private readonly string _launcherDirectory;
+    private readonly LauncherLog _log;
+    private LauncherBuild? _build;
+
+    /// <summary>The local launcher diagnostics.</summary>
+    public LauncherLog Log => _log;
+
+    /// <summary>Version and personal-icon marker for this copy.</summary>
+    public LauncherBuild Build => _build ??= LauncherBuild.Of(typeof(LauncherModel).Assembly, _launcherDirectory);
+
     private string? _gameFolderOverride;
+    private GameFolderInfo? _rejectedFolder;
+    private int _folderRequest;
+    private int _folderEdit;
+    private bool _uncommittedFolder;
+    private int _refreshRequest;
+    private bool _choosingFolder;
     private readonly ProfileWatch _profileWatch;
     private LauncherProfile _profile;
     private bool _profileFollowing;
@@ -119,7 +134,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             new(LauncherPage.Help, "Help & about", ""),
         ];
         FixCommand = new RelayCommand(p => { if (p is LauncherPage page) { Page = page; } });
-        PlayCommand = new RelayCommand(_ => Play(), _ => !GameRunning && !UpdateBusy && !_portableBusy);
+        PlayCommand = new RelayCommand(_ => Play(), _ => !_choosingFolder && !GameRunning && !_portableBusy);
         BrowseCommand = new RelayCommand(_ => BrowseRequested?.Invoke());
         OpenGameFolderCommand = new RelayCommand(_ => OpenPath(Folder.Path), _ => Folder.State is not (FolderState.NotSet or FolderState.Missing));
         RecheckCommand = new RelayCommand(async _ => await RefreshAsync());
@@ -128,7 +143,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         OpenSavesFolderCommand = new RelayCommand(_ => OpenPath(EnsureDataDirectory()));
         OpenBackupsFolderCommand = new RelayCommand(_ => OpenPath(Directory.Exists(_paths.BackupsDirectory) ? _paths.BackupsDirectory : EnsureDataDirectory()));
         BackupNowCommand = new RelayCommand(_ => BackupNow(), _ => !GameRunning && !_portableBusy);
-        PortableSavesCommand = new RelayCommand(async _ => await SetPortableSavesAsync(!PortableSaves), _ => !_portableBusy && !_profileRestartRequired && !GameRunning && !UpdateBusy);
+        PortableSavesCommand = new RelayCommand(async _ => await SetPortableSavesAsync(!PortableSaves), _ => !_choosingFolder && !_portableBusy && !_profileRestartRequired && !GameRunning);
         ImportCommand = new RelayCommand(_ => ImportRequested?.Invoke(), _ => !GameRunning && !_portableBusy);
         ImportFoundCommand = new RelayCommand(_ => AskImport(_shadImage!), _ => !GameRunning && !_portableBusy && _shadImage is not null);
         ConfirmYesCommand = new RelayCommand(_ => AnswerConfirm(true));
@@ -217,13 +232,25 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string FolderText
     {
         get => _folderText;
-        set => Set(ref _folderText, value);
+        set
+        {
+            if (Set(ref _folderText, value))
+            {
+                // Text typed during a scan belongs to a new choice, even before Enter.
+                _folderEdit++;
+                _uncommittedFolder = true;
+                _rejectedFolder = null;
+                FolderMessage = string.Empty;
+            }
+        }
     }
 
     /// <summary>A sentence under the path box after the user chose or typed a folder.</summary>
     public string FolderMessage
     {
-        get => _folderMessage;
+        get => Chinese && _rejectedFolder is { } rejected ? ChineseUi.Folder(rejected) + " 未更改原目录。"
+            : Chinese && _gameFolderOverride is not null && _folderMessage.Length != 0
+                ? $"当前会话将使用所选目录。无法写入 {_paths.GameDirFile}" : _folderMessage;
         private set => Set(ref _folderMessage, value);
     }
 
@@ -234,7 +261,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public IReadOnlyList<ReadyRow> ReadyRows => _readyRows;
 
     /// <summary>"All set" or "2 things need attention".</summary>
-    public string ReadySummary => LauncherTexts.ReadySummary(_readyRows);
+    public string ReadySummary => Chinese
+        ? ReadyAllGood ? "已就绪" : $"{_readyRows.Count(r => r.State == CheckState.Warning)} 项待处理"
+        : LauncherTexts.ReadySummary(_readyRows);
 
     /// <summary>True when every ready-check row is fine.</summary>
     public bool ReadyAllGood => _readyRows.All(r => r.State == CheckState.Ok);
@@ -267,12 +296,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public IReadOnlyList<KeyRow> EssentialKeys => KeyTable.Essentials;
 
     /// <summary>"Ready" or why not (package K25: a usable copy that is not the verified build says so).</summary>
-    public string StatusText => LocalEdition && _folder.IsReady
+    public string StatusText => Chinese ? ChineseUi.Folder(_folder) : LocalEdition && _folder.IsReady
         ? _folder.IsVerifiedBuild ? "Ready" : "Ready · not the verified build"
         : LauncherTexts.StatusText(_folder);
 
     /// <summary>What the dump is, in words (package K25): "known build: CUSA47999 01.01 (official 1.01 update eboot)", with the update folder when there is one.</summary>
-    public string BuildDetail => LocalEdition ? _folder.BuildName ?? "Unknown" : LauncherTexts.BuildDetail(_folder);
+    public string BuildDetail => Chinese ? ChineseUi.Build(_folder) : LocalEdition ? _folder.BuildName ?? "Unknown" : LauncherTexts.BuildDetail(_folder);
 
     /// <summary>The languages the data carries, in words (package K25): "日本語, English, 简体中文, 繁體中文".</summary>
     public string LanguagesDetail => LauncherTexts.LanguagesDetail(_folder);
@@ -293,23 +322,27 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public Visibility ZtVisibility => LanguageVisibility(Language.Zt);
 
     /// <summary>"CUSA47999, version 01.01".</summary>
-    public string TitleText => LauncherTexts.TitleText(_folder);
+    public string TitleText => Chinese ? ChineseUi.Title(_folder) : LauncherTexts.TitleText(_folder);
 
     /// <summary>"120 of 120 passed".</summary>
-    public string ChecksText => LauncherTexts.ChecksText(_folder);
+    public string ChecksText => Chinese
+        ? _folder.ChecksTotal == 0 ? "未执行" : $"{_folder.ChecksPassed} / {_folder.ChecksTotal} 项通过"
+        : LauncherTexts.ChecksText(_folder);
 
     /// <summary>"20 archives and data files, 134 movies".</summary>
-    public string ContentsText => LauncherTexts.ContentsText(_folder);
+    public string ContentsText => Chinese
+        ? _folder.ChecksTotal == 0 ? "未知" : $"{_folder.Archives} 个数据包和数据文件，{_folder.Movies} 个视频"
+        : LauncherTexts.ContentsText(_folder);
 
     /// <summary>The connected controllers, in words.</summary>
     public string ControllersText => _controllers.Names.Count == 0 ? "No controller detected" : string.Join("\n", _controllers.Names.Select(c => "•  " + c));
 
     /// <summary>"CUSA47999 · game version 01.01" (a folder that is set but incomplete says "version unknown", not "not set"; package R1).</summary>
-    public string GameChip => LauncherTexts.GameChip(_folder);
+    public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly)
-        + (LocalEdition ? " · Enhanced 1.0.2" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.3"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.3" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -387,6 +420,13 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             MonitorEntry? m = SelectedMonitor;
             (int w, int h) = _profile.EffectiveWindowSize(m?.WorkArea);
             (int rw, int rh) = _profile.WindowSize;
+            if (Chinese)
+            {
+                string monitor = m is null ? string.Empty : $"显示器 {m.Index} 的";
+                string fit = (w, h) != (rw, rh) ? $"（{rw} × {rh} 超出可用区域）" : string.Empty;
+                return $"窗口尺寸为 {w} × {h}{fit}，最大占{monitor}可用区域的 90%。游戏会记住手动调整后的尺寸。";
+            }
+
             string clamp = (w, h) != (rw, rh) ? $" (settings.ini asks for {rw} × {rh}, which does not fit)" : string.Empty;
             return $"The game opens as a {w} × {h} window{(m is null ? string.Empty : $" on Display {m.Index}")}{clamp}. It stays inside the monitor's work area, at most 90 % of it, and remembers a size you drag it to.";
         }
@@ -411,7 +451,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     }
 
     /// <summary>The footer's status line.</summary>
-    public string StatusLine => _profile.StatusLine(SelectedMonitor is { } m ? (m.Width, m.Height) : null, SelectedMonitor?.WorkArea);
+    public string StatusLine => Chinese ? ChineseUi.Status(_profile, SelectedMonitor) : _profile.StatusLine(SelectedMonitor is { } m ? (m.Width, m.Height) : null, SelectedMonitor?.WorkArea);
 
     /// <summary>The key table.</summary>
     public IReadOnlyList<KeyRow> Keys => KeyTable.Rows;
@@ -422,7 +462,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public SaveSummary Saves => _profile.Saves;
 
     /// <summary>The sentence under "Save data".</summary>
-    public string SaveText => _profile.Saves.Describe() + (_profile.Saves.LastWrite is { } t ? $"  ·  last changed {t.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}" : string.Empty);
+    public string SaveText => Chinese
+        ? ChineseUi.Save(_profile.Saves) + (_profile.Saves.LastWrite is { } date ? $"  ·  最后修改于 {date:yyyy-MM-dd HH:mm}" : string.Empty)
+        : _profile.Saves.Describe() + (_profile.Saves.LastWrite is { } t ? $"  ·  last changed {t.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}" : string.Empty);
 
     /// <summary>The save folder, shown in short.</summary>
     public string DataDirectory => _paths.DataDirectory;
@@ -484,7 +526,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public bool ConfirmVisible => _confirm is not null;
 
     /// <summary>True while the question or the update overlay is up: the content behind takes no keys (package K40 added the second overlay).</summary>
-    public bool OverlayVisible => ConfirmVisible || UpdateOverlayVisible;
+    public bool OverlayVisible => ConfirmVisible;
 
     /// <summary>True while the game process runs.</summary>
     public bool GameRunning => _process is { HasExited: false };
@@ -570,8 +612,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     // -- refresh ------------------------------------------------------------------------------------------------------
 
     /// <summary>Reads everything again: the profile, the game folder (on a worker thread), the machine.</summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => RefreshFolderAsync(null);
+
+    private async Task RefreshFolderAsync(GameFolderInfo? inspected)
     {
+        int request = ++_refreshRequest;
         ReadProfile();
         string? remembered = _gameFolderOverride ?? _paths.ReadGameDirectory() ?? Environment.GetEnvironmentVariable("TSUKI_GAME_DIR")
             ?? (LocalEdition && Directory.Exists(Path.Combine(_launcherDirectory, "Game")) ? "Game" : null);
@@ -582,16 +627,21 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         Task controllers = _controllers.ReadAsync();
         (GameFolderInfo folder, IReadOnlyList<string> graphics, IReadOnlyList<MonitorEntry> monitors, string? shad) = await Task.Run(() =>
         {
-            GameFolderInfo info = GameFolderCheck.Inspect(remembered);
+            GameFolderInfo info = inspected ?? GameFolderCheck.Inspect(remembered);
             return (info, SystemInfo.VideoAdapters(), SystemInfo.Monitors(), SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
         });
+        if (request != _refreshRequest)
+        {
+            return;
+        }
+
         _graphics = graphics;
         _monitors = monitors;
         RefreshGraphics();
         _shadImage = shad;
         _appExe = GameLauncher.FindApp(appDir);
         _missingFfmpeg = _appExe is null ? [] : GameLauncher.MissingFfmpegDlls(Path.GetDirectoryName(_appExe)!);
-        if (_folderText.Length == 0 || remembered is not null)
+        if (!_uncommittedFolder && (_folderText.Length == 0 || remembered is not null))
         {
             _folderText = remembered ?? folder.Path ?? string.Empty;
         }
@@ -599,7 +649,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         _folder = folder;
         RebuildDerived();
         Folder = folder;
-        FolderMessage = string.Empty;
+        if (_rejectedFolder is null && _gameFolderOverride is null)
+        {
+            FolderMessage = string.Empty;
+        }
+
         ReloadBackups();
         await LoadAchievementsAsync();
         await LoadHeroAsync();
@@ -633,7 +687,13 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         {
             string folder = _folder.Path;
             string data = _paths.DataDirectory;
-            GameIconPath = await Task.Run(() => Tsuki.Data.Icons.FaceIconCache.Ensure(data, folder, () => Tsuki.Data.GameFolderSource.Open(folder)));
+            string? icon = await Task.Run(() => Tsuki.Data.Icons.FaceIconCache.Ensure(data, folder, () => Tsuki.Data.GameFolderSource.Open(folder)));
+            if (_folder.Path != folder || !_folder.IsReady)
+            {
+                return;
+            }
+
+            GameIconPath = icon;
         }
 
         if (StampProgramIcons && (!LocalEdition || _profile.Settings.ArcueidIcon.HasValue))
@@ -649,6 +709,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         {
             _heroArtFolder = null;
             _heroLogo = null;
+            Raise(nameof(HeroLogo));
+            Raise(nameof(LogoVisibility));
+            Raise(nameof(TitleTextVisibility));
             HeroArt = null;
             return;
         }
@@ -660,6 +723,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
         string folder = _folder.Path;
         (BitmapSource? art, BitmapSource? logo) = await Task.Run(() => LauncherArt.LoadHero(folder));
+        if (_folder.Path != folder || !_folder.IsReady)
+        {
+            return;
+        }
+
         _heroArtFolder = folder;
         _heroLogo = logo;
         Raise(nameof(HeroLogo));
@@ -671,6 +739,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     private void RebuildDerived()
     {
         _readyRows = ReadyCheck.Build(_folder, _appExe, _missingFfmpeg, _graphics, _profile.Saves);
+        if (Chinese)
+        {
+            _readyRows = [.. _readyRows.Select(row => ChineseUi.Localize(row, _folder, _appExe, _missingFfmpeg, _graphics, _profile.Saves))];
+        }
     }
 
     private void ReloadBackups()
@@ -784,7 +856,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
                 RefreshGraphics();
                 shown.AddRange([
                     nameof(TrophyNotice), nameof(TrophySound), nameof(VSync), nameof(PromptsIndex), nameof(SelectedWindowSize), nameof(WindowSizeNote), nameof(SelectedMonitor),
-                    nameof(ShowArcueidOnPrograms), nameof(CheckForUpdatesOnStart),
+                    nameof(ShowArcueidOnPrograms),
                 ]);
                 if (profile.Settings.Monitor != before.Settings.Monitor)
                 {
@@ -821,20 +893,43 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             return;
         }
 
-        LauncherFolderChoice choice = await LauncherFolderChoice.ChooseAsync(_paths, path, picker);
-        _gameFolderOverride = null;           // the user chose: from now on the remembered folder is the one that counts, not the --game option of this launch
-        _folderText = choice.DisplayPath;
-        Raise(nameof(FolderText));
-        if (!choice.Accepted)
+        int request = ++_folderRequest;
+        int edit = _folderEdit;
+        _choosingFolder = true;
+        RaiseProfileCommands();
+        try
         {
-            // the rejected folder is not taken as the model's folder: the remembered one still holds the game, so the Ready check, the banner and PLAY keep telling
-            // the truth about it (package R1); the sentence under the box says what was wrong with the typed one
-            FolderMessage = choice.Message;
-            return;
-        }
+            // Inspect away from the dispatcher. A superseded scan never writes game_dir.txt.
+            var info = await Task.Run(() => GameFolderCheck.Inspect(path));
+            if (request != _folderRequest || edit != _folderEdit || ProfileChangeRefused())
+            {
+                return;
+            }
 
-        FolderMessage = choice.Message;
-        await RefreshAsync();
+            LauncherFolderChoice choice = LauncherFolderChoice.Apply(_paths, path, picker, info);
+            _rejectedFolder = choice.RejectedFolder;
+            _uncommittedFolder = !choice.Accepted;
+            _folderText = choice.DisplayPath;
+            Raise(nameof(FolderText));
+            if (!choice.Accepted)
+            {
+                FolderMessage = choice.Message;
+                return;
+            }
+
+            // If the write failed, keep the selected directory for this session instead of launching the old game.
+            _gameFolderOverride = choice.Saved ? null : choice.DisplayPath;
+            FolderMessage = choice.Saved ? string.Empty : choice.Message;
+            await RefreshFolderAsync(info);
+        }
+        finally
+        {
+            if (request == _folderRequest)
+            {
+                _choosingFolder = false;
+                RaiseProfileCommands();
+            }
+        }
     }
 
     private async void ApplyFolderText()
@@ -851,9 +946,14 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             return;
         }
 
+        if (_choosingFolder)
+        {
+            return;
+        }
+
         if (!CanPlay)
         {
-            Page = LauncherPage.GameFiles;
+            Page = !_folder.IsReady ? LauncherPage.GameFiles : LauncherPage.Help;
             ShowToast(LauncherTexts.CannotPlay(_folder));
             return;
         }
@@ -876,7 +976,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            ShowToast(LauncherTexts.GameNotStarted(e.Message));
+            ShowToast(Chinese ? $"无法启动游戏：{e.Message}" : LauncherTexts.GameNotStarted(e.Message));
             return;
         }
 
@@ -924,6 +1024,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     /// <summary>Tells PLAY, the saves buttons and the portable switch that the copy started or ended.</summary>
     private void RaiseProfileCommands()
     {
+        Raise(nameof(CanSwitchLanguage));
+        Raise(nameof(CanEditGraphics));
+        Raise(nameof(CanEditFrameLimit));
         ((RelayCommand)PlayCommand).Raise();
         ((RelayCommand)BackupNowCommand).Raise();
         ((RelayCommand)ImportCommand).Raise();
@@ -937,7 +1040,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
     private async Task SetPortableSavesAsync(bool enable)
     {
-        if (_portableBusy || UpdateBusy || ProfileChangeRefused())
+        if (_choosingFolder || _portableBusy || ProfileChangeRefused())
         {
             return;
         }
@@ -973,12 +1076,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         try
         {
             BackupInfo? b = SaveTools.Backup(_paths, DateTime.Now);
-            ShowToast(b is null ? "There is nothing to back up yet." : "Backed up to " + b.Name);
+            ShowToast(b is null ? "There is nothing to back up yet." : (Chinese ? "已备份到 " : "Backed up to ") + b.Name);
             ReloadBackups();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowToast("Backup failed: " + e.Message);
+            ShowToast((Chinese ? "备份失败：" : "Backup failed: ") + e.Message);
         }
     }
 
@@ -990,6 +1093,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
 
         (string title, string body, string label) = LauncherTexts.RestoreQuestion(backup);
+        if (Chinese)
+        {
+            body = $"将使用 {backup.Created:yyyy-MM-dd HH:mm} 的备份（{ChineseUi.Save(backup.Save)}）替换 save.dat。会先备份当前存档。设置保持不变，已有成就会与备份中的成就合并。";
+        }
+
         Confirm = new ConfirmRequest(title, body, label, () => DoRestore(backup));
     }
 
@@ -1003,11 +1111,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         try
         {
             SaveTools.Restore(_paths, backup, DateTime.Now, AchievementsFolder);
-            ShowToast("Restored " + backup.Name + ". The previous save is in the backup list.");
+            ShowToast(Chinese ? $"已恢复 {backup.Name}。原存档已保存到备份列表。" : "Restored " + backup.Name + ". The previous save is in the backup list.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowToast("Restore failed: " + e.Message);
+            ShowToast((Chinese ? "恢复失败：" : "Restore failed: ") + e.Message);
         }
 
         AfterSaveChange();
@@ -1022,6 +1130,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
 
         (string title, string body, string label) = LauncherTexts.ImportQuestion(imagePath);
+        if (Chinese)
+        {
+            body = $"将读取 {Path.GetFileName(imagePath)}，用其中的存档和系统数据替换 save.dat。会先备份当前存档，不会修改源文件。";
+        }
+
         Confirm = new ConfirmRequest(title, body, label, () => DoImport(imagePath));
     }
 
@@ -1035,11 +1148,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         try
         {
             (BackupInfo? _, int slots) = SaveTools.ImportPs4(_paths, imagePath, DateTime.Now, AchievementsFolder);
-            ShowToast($"Imported {slots} save slots from the PS4 image.");
+            ShowToast(Chinese ? $"已从 PS4 镜像导入 {slots} 个存档。" : $"Imported {slots} save slots from the PS4 image.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Tsuki.Engine.Save.SaveFormatException)
         {
-            ShowToast("Import failed: " + e.Message);
+            ShowToast((Chinese ? "导入失败：" : "Import failed: ") + e.Message);
         }
 
         AfterSaveChange();
@@ -1103,7 +1216,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         (IReadOnlyList<ShortcutSpec> specs, string? problem) = PlanShortcuts(kind);
         if (problem is not null)
         {
-            ShowToast("No shortcut was made: " + problem);
+            ShowToast((Chinese ? "未创建快捷方式：" : "No shortcut was made: ") + problem);
             return;
         }
 
@@ -1117,7 +1230,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         string where = kind == ShortcutKind.StartMenu ? "in the Start menu" : "on your desktop";
         Confirm = new ConfirmRequest(
             existing.Length == 1 ? "Replace the shortcut?" : "Replace the shortcuts?",
-            $"{string.Join(" and ", existing)} already {(existing.Length == 1 ? "exists" : "exist")} {where}. The new shortcut points at {Path.GetFileName(specs[0].TargetPath)} in {specs[0].WorkingDirectory}.",
+            Chinese ? $"{(kind == ShortcutKind.StartMenu ? "开始菜单" : "桌面")}中已存在 {string.Join("、", existing)}。新快捷方式将指向 {specs[0].TargetPath}。"
+                : $"{string.Join(" and ", existing)} already {(existing.Length == 1 ? "exists" : "exist")} {where}. The new shortcut points at {Path.GetFileName(specs[0].TargetPath)} in {specs[0].WorkingDirectory}.",
             "Replace",
             () => CreateShortcuts(specs));
     }
@@ -1135,13 +1249,14 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
             string folder = Path.GetDirectoryName(specs[0].LinkPath)!;
             string where = string.Equals(folder, ShortcutFolders.Desktop, StringComparison.OrdinalIgnoreCase) ? "on your desktop" : "in the Start menu (Programs > Tsukihime)";
-            ShowToast(specs.Count == 1
+            ShowToast(Chinese ? $"已创建快捷方式 {string.Join("、", specs.Select(s => Path.GetFileName(s.LinkPath)))}。"
+                : specs.Count == 1
                 ? $"{Path.GetFileName(specs[0].LinkPath)} was created {where}."
                 : $"{string.Join(" and ", specs.Select(s => Path.GetFileName(s.LinkPath)))} were created {where}.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidCastException or NotSupportedException)
         {
-            ShowToast("The shortcut could not be created: " + e.Message);
+            ShowToast((Chinese ? "无法创建快捷方式：" : "The shortcut could not be created: ") + e.Message);
         }
 
         Raise(nameof(DesktopShortcutText));

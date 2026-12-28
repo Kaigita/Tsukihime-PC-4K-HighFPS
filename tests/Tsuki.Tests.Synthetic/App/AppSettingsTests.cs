@@ -46,18 +46,38 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("render_4k=on\nrender_height=2160\nframe_limit=auto")]
-    [InlineData("render_height=1080\nframe_limit=120")]
-    [InlineData("enhance_4k=maybe\nhigh_frame_rate=unknown\nframe_limit=1000")]
-    [InlineData("enhance_4k=off\nhigh_frame_rate=off\nframe_limit=240")]
-    public void NeitherDefaultsNorLegacyKeysEnableAnEnhancement(string ini)
+    [InlineData("", 2, 160)]
+    [InlineData("render_4k=off\nrender_height=1080\nframe_limit=auto", 2, 160)]
+    [InlineData("render_height=1080\nframe_limit=120", 2, 120)]
+    [InlineData("enhance_4k=maybe\nhigh_frame_rate=unknown\nframe_limit=1000", 2, 160)]
+    [InlineData("enhance_4k=off\nhigh_frame_rate=off\nframe_limit=240", 1, 60)]
+    [InlineData("enhance_4k=off", 1, 160)]
+    [InlineData("high_frame_rate=off", 2, 60)]
+    [InlineData("HIGH_FRAME_RATE=off\nhigh_frame_rate=bad", 2, 60)]
+    public void EnhancementsDefaultToOnAndRespectIndependentOverrides(string ini, int scale, int rate)
     {
         var settings = AppSettings.Parse(ini);
-        Assert.Equal(1, settings.RenderScale);
-        Assert.Equal(60f, settings.LimitRefresh(160f));
+        Assert.Equal(scale, settings.RenderScale);
+        Assert.Equal(scale == 2, settings.Enhance4KOn);
+        Assert.Equal(rate > 60, settings.HighFrameRateOn);
+        Assert.Equal((float)rate, settings.LimitRefresh(160f));
         Assert.Equal(59.94f, settings.LimitRefresh(59.94f));
         Assert.Equal(settings, AppSettings.Parse(AppSettings.Format(settings)));
+    }
+
+    [Fact]
+    public void NewProfileUsesAutoWithoutCreatingAFileUntilTheFirstEdit()
+    {
+        string path = Path.Combine(_dir, AppSettings.FileName);
+        var defaults = AppSettings.Load(path);
+        Assert.True(defaults.Enhance4KOn);
+        Assert.True(defaults.HighFrameRateOn);
+        Assert.Null(defaults.FrameLimit);
+        Assert.Equal(240f, defaults.LimitRefresh(360));
+        Assert.False(File.Exists(path));
+        Assert.True(AppSettings.SaveGraphics(path, s => s with { HighFrameRate = false }));
+        Assert.True(AppSettings.Load(path).Enhance4KOn);
+        Assert.False(AppSettings.Load(path).HighFrameRateOn);
     }
 
     [Theory]
@@ -125,7 +145,7 @@ public sealed class AppSettingsTests : IDisposable
         File.WriteAllText(path, kept + " frame_limit = 120\nFrame_Limit=144\nrender_height=1080\nrender_4k=on\n");
         Assert.True(AppSettings.SaveGraphics(path, s => s with { Enhance4K = true }));
         Assert.Equal(kept + "enhance_4k=on\nframe_limit=144\n", File.ReadAllText(path));
-        Assert.Equal(60f, AppSettings.Load(path).LimitRefresh(165));
+        Assert.Equal(144f, AppSettings.Load(path).LimitRefresh(165));
         Assert.True(AppSettings.SaveGraphics(path, s => s with { HighFrameRate = true }));
         Assert.Equal(144f, AppSettings.Load(path).LimitRefresh(165));
         Assert.True(AppSettings.SaveGraphics(path, s => s with { FrameLimit = null }));
@@ -137,6 +157,23 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Null(AppSettings.Parse("frame_limit=120\nFRAME_LIMIT=Auto").FrameLimit);
         Assert.Equal(165, AppSettings.Parse("frame_limit= 165 ").FrameLimit);
         Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void SavingAnEnhancementLeavesAnExistingTemporaryFileAlone()
+    {
+        string path = Path.Combine(_dir, AppSettings.FileName);
+        File.WriteAllText(path, "language=ja\n");
+        string legacy = path + ".tmp";
+        File.WriteAllText(legacy, "prior interrupted save");
+        Assert.True(AppSettings.SaveGraphics(path, s => s with { FrameLimit = 137 }));
+        Assert.Equal(137, AppSettings.Load(path).FrameLimit);
+        Assert.Equal("prior interrupted save", File.ReadAllText(legacy));
+        Assert.Empty(Directory.GetFiles(_dir, "settings.ini.*.tmp"));
+        File.SetLastWriteTimeUtc(legacy, DateTime.UtcNow.AddMinutes(-10));
+        Assert.False(AppSettings.WriteUnderWay(path));
+        File.WriteAllText(path + ".abcdef01.tmp", "in progress");
+        Assert.True(AppSettings.WriteUnderWay(path));
     }
 
     [Fact]

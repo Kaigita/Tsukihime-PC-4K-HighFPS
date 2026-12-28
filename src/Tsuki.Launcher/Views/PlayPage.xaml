@@ -19,7 +19,7 @@
           <TextBlock Text="{Binding Title}" Style="{StaticResource RowTitle}" FontSize="14"/>
           <TextBlock x:Name="Detail" Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" Margin="0,1,0,0" LineHeight="16"/>
         </StackPanel>
-        <Button x:Name="FixLink" Grid.Column="2" Content="Fix" Style="{StaticResource LinkButton}" VerticalAlignment="Top" Margin="0,3,0,0" Visibility="Collapsed"
+        <Button x:Name="FixLink" Grid.Column="2" Content="{DynamicResource Ui.Fix}" Style="{StaticResource LinkButton}" VerticalAlignment="Top" Margin="0,3,0,0" Visibility="Collapsed"
                 Command="{Binding DataContext.FixCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Fix}"/>
       </Grid>
       <DataTemplate.Triggers>
@@ -136,9 +136,9 @@
             <ColumnDefinition Width="1*"/>
           </Grid.ColumnDefinitions>
           <Grid Margin="0,0,26,0">
-            <TextBlock Text="1080p → 4K enhancement" Style="{StaticResource RowTitle}" VerticalAlignment="Center" FontSize="14"/>
+            <TextBlock Text="{DynamicResource Ui.Uhd}" Style="{StaticResource RowTitle}" VerticalAlignment="Center" FontSize="14"/>
             <CheckBox x:Name="Enhance4KSwitch" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                      IsChecked="{Binding Enhance4K, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="1080p to 4K enhancement"/>
+                      IsChecked="{Binding Enhance4K, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="{DynamicResource Ui.UhdName}"/>
           </Grid>
           <Rectangle Grid.Column="1" Fill="{StaticResource DividerBrush}" Margin="0,1"/>
           <Grid Grid.Column="2" Margin="24,0,0,0">
@@ -147,12 +147,12 @@
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Text="High frame rate" VerticalAlignment="Center" Style="{StaticResource RowTitle}" FontSize="14"/>
+            <TextBlock Text="{DynamicResource Ui.HighFrameRate}" VerticalAlignment="Center" Style="{StaticResource RowTitle}" FontSize="14"/>
             <CheckBox Grid.Column="1" x:Name="HighFrameRateSwitch" Style="{StaticResource Switch}" VerticalAlignment="Center"
-                      IsChecked="{Binding HighFrameRate, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="High frame rate"/>
+                      IsChecked="{Binding HighFrameRate, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="{DynamicResource Ui.HighFrameRate}"/>
             <ComboBox x:Name="FrameCap" Grid.Column="2" Width="116" Height="36" Margin="14,0,0,0" Style="{StaticResource FrameLimitCombo}"
                       ItemsSource="{Binding FrameRateOptions}" Text="{Binding FrameLimitText, Mode=OneWay}" IsEnabled="{Binding CanEditFrameLimit}"
-                      ToolTip="{Binding FrameLimitTip}" AutomationProperties.HelpText="{Binding FrameLimitTip}" AutomationProperties.Name="Frame rate limit"
+                      ToolTip="{Binding FrameLimitTip}" AutomationProperties.HelpText="{Binding FrameLimitTip}" AutomationProperties.Name="{DynamicResource Ui.FrameLimit}"
                       PreviewKeyDown="OnCapKey" LostKeyboardFocus="OnCapBlur" DropDownClosed="OnCapClosed" SelectionChanged="OnCapSelection"/>
           </Grid>
         </Grid>
@@ -167,7 +167,7 @@
         <Border x:Name="Checks" Style="{StaticResource Card}" VerticalAlignment="Stretch">
           <StackPanel>
             <Grid>
-              <local:TrackedText Text="READY CHECK" Style="{StaticResource SmallCaps}"/>
+              <local:TrackedText Text="{DynamicResource Ui.ReadyCheck}" Style="{StaticResource SmallCaps}"/>
               <TextBlock Text="{Binding ReadySummary}" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource MutedBrush}" x:Name="Summary"/>
             </Grid>
             <Rectangle Style="{StaticResource GoldDivider}" Margin="0,10,0,14"/>
@@ -177,10 +177,10 @@
 
         <Border x:Name="Quick" Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Stretch">
           <StackPanel>
-            <local:TrackedText Text="QUICK SETTINGS" Style="{StaticResource SmallCaps}"/>
+            <local:TrackedText Text="{DynamicResource Ui.Quick}" Style="{StaticResource SmallCaps}"/>
             <Rectangle Style="{StaticResource GoldDivider}" Margin="0,10,0,14"/>
-            <TextBlock Text="Game language" Style="{StaticResource RowTitle}" FontSize="13.5"/>
-            <ListBox Style="{StaticResource Segmented}" x:Name="LanguageOptions" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}" Margin="0,8,0,0" AutomationProperties.Name="Game language">
+            <TextBlock Text="{DynamicResource Ui.GameLanguage}" Style="{StaticResource RowTitle}" FontSize="13.5"/>
+            <ListBox Style="{StaticResource Segmented}" x:Name="LanguageOptions" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}" Margin="0,8,0,0" AutomationProperties.Name="{DynamicResource Ui.GameLanguage}">
               <ListBoxItem Content="&#x65E5;&#x672C;&#x8A9E;" FontFamily="Yu Gothic UI, Meiryo UI" Visibility="{Binding JaVisibility}"/>
               <ListBoxItem Content="English" Visibility="{Binding EnVisibility}"/>
               <ListBoxItem Content="&#x7B80;&#x4F53;&#x4E2D;&#x6587;" FontFamily="Microsoft YaHei UI" Visibility="{Binding ZcVisibility}"/>
@@ -192,15 +192,15 @@
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock Text="Fullscreen" Style="{StaticResource RowTitle}" FontSize="13.5"/>
-                <TextBlock Visibility="{Binding MaintenanceVisibility}" Text="Borderless, on the monitor you pick." Style="{StaticResource Muted}" FontSize="12" Margin="0,1,0,0"/>
+                <TextBlock Text="{DynamicResource Ui.Fullscreen}" Style="{StaticResource RowTitle}" FontSize="13.5"/>
+                <TextBlock Visibility="{Binding MaintenanceVisibility}" Text="{DynamicResource Ui.Borderless}" Style="{StaticResource Muted}" FontSize="12" Margin="0,1,0,0"/>
               </StackPanel>
-              <CheckBox Grid.Column="1" Style="{StaticResource Switch}" x:Name="FullscreenSwitch" IsChecked="{Binding Fullscreen, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Fullscreen"/>
+              <CheckBox Grid.Column="1" Style="{StaticResource Switch}" x:Name="FullscreenSwitch" IsChecked="{Binding Fullscreen, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Ui.Fullscreen}"/>
             </Grid>
-            <TextBlock x:Name="PromptsLabel" Text="Button prompts" Style="{StaticResource RowTitle}" FontSize="13.5" Margin="0,13,0,0"/>
-            <ListBox Style="{StaticResource Segmented}" x:Name="PromptOptions" SelectedIndex="{Binding PromptsIndex, Mode=TwoWay}" Margin="0,8,0,0" AutomationProperties.Name="Button prompts">
-              <ListBoxItem Content="Auto"/>
-              <ListBoxItem Content="Keyboard"/>
+            <TextBlock x:Name="PromptsLabel" Text="{DynamicResource Ui.Prompts}" Style="{StaticResource RowTitle}" FontSize="13.5" Margin="0,13,0,0"/>
+            <ListBox Style="{StaticResource Segmented}" x:Name="PromptOptions" SelectedIndex="{Binding PromptsIndex, Mode=TwoWay}" Margin="0,8,0,0" AutomationProperties.Name="{DynamicResource Ui.Prompts}">
+              <ListBoxItem Content="{DynamicResource Ui.Auto}"/>
+              <ListBoxItem Content="{DynamicResource Ui.Keyboard}"/>
               <ListBoxItem Content="PlayStation"/>
               <ListBoxItem Content="Xbox"/>
             </ListBox>
@@ -211,10 +211,10 @@
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock Text="Desktop shortcut" Style="{StaticResource RowTitle}" FontSize="13.5"/>
+                <TextBlock Text="{DynamicResource Ui.Shortcut}" Style="{StaticResource RowTitle}" FontSize="13.5"/>
                 <TextBlock Visibility="{Binding MaintenanceVisibility}" Text="{Binding DesktopShortcutText}" Style="{StaticResource Muted}" FontSize="12" Margin="0,1,8,0" TextWrapping="Wrap"/>
               </StackPanel>
-              <Button Grid.Column="1" x:Name="DesktopShortcut" Content="{Binding DesktopShortcutLabel}" Style="{StaticResource GhostButton}" Command="{Binding DesktopShortcutCommand}" Height="34" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="Create desktop shortcut"/>
+              <Button Grid.Column="1" x:Name="DesktopShortcut" Content="{local:UiLabel DesktopShortcutLabel}" Style="{StaticResource GhostButton}" Command="{Binding DesktopShortcutCommand}" Height="34" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Ui.CreateShortcut}"/>
             </Grid>
           </StackPanel>
         </Border>

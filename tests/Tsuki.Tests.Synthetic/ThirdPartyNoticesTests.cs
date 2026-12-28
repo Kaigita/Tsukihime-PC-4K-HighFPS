@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Tsuki.Launcher.Core;
 
 namespace Tsuki.Tests.Synthetic;
 
@@ -35,7 +36,9 @@ public sealed partial class ThirdPartyNoticesTests
     public void EveryLicenceOfTheHelpPageHasASection()
     {
         string help = File.ReadAllText(Path.Combine(LauncherDir, "Views", "HelpPage.xaml"));
-        var names = LicenseName().Matches(help).Select(m => m.Groups[1].Value).ToList();
+        var names = LicenseName().Matches(help).Select(m => m.Groups[1].Value)
+            .Select(name => name == "{DynamicResource Ui.MitLibraries}" ? UiCatalog.Resources.Single(r => r.Key == "MitLibraries").English : name)
+            .ToList();
         Assert.Equal(["knife", "FFmpeg", "SDL3", "MIT libraries"], names);
         var sections = Section().Matches(Notices).Select(m => m.Groups[1].Value).ToList();
         foreach (string name in names)
@@ -179,7 +182,11 @@ public sealed partial class ThirdPartyNoticesTests
         Assert.Contains("unofficial fan program", readmeProse, StringComparison.Ordinal);
         Assert.Contains("contains no game data", readmeProse, StringComparison.Ordinal);
         Assert.Contains("does not provide game files or links to sources of them", readmeProse, StringComparison.Ordinal);
-        Assert.Contains(Disclaimer, help, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{DynamicResource Ui.Disclaimer}\"", help, StringComparison.Ordinal);
+        var disclaimer = UiCatalog.Resources.Single(r => r.Key == "Disclaimer");
+        Assert.Contains(Disclaimer, disclaimer.English, StringComparison.Ordinal);
+        Assert.Contains("不含游戏数据", disclaimer.Chinese, StringComparison.Ordinal);
+        Assert.Contains("不提供游戏文件或下载来源", disclaimer.Chinese, StringComparison.Ordinal);
         Assert.Contains("MPL-2.0", readme, StringComparison.Ordinal);
         Assert.Contains("](LICENSE)", readme, StringComparison.Ordinal);
         Assert.Contains("](CONTRIBUTING.md)", readme, StringComparison.Ordinal);

@@ -44,7 +44,6 @@ public sealed class WindowsSelfTestEndTests : IDisposable
         {
             ("if (selfTest is not null)", "OffscreenRender.SelfTestAsync(", "the self-test stopped"),
             ("if (stampSelfTest is not null)", "IconStampSelfTest.RunAsync(", "the stamp self-test stopped"),
-            ("if (updateSelfTest is not null)", "OffscreenRender.UpdateSelfTestAsync(", "the self-test stopped"),
         })
         {
             string block = WindowsLauncherBoxTests.Body(startup, mode);
@@ -104,20 +103,12 @@ public sealed class WindowsSelfTestEndTests : IDisposable
         {
             ("WindowsAchievementsPageTests.cs", "public void TheRealLauncherDrivesItsAchievementsPageInTheSelfTest()"),
             ("ExeIconStampTests.cs", "public void TheStampedProgramsStillStartAndTheLauncherPutsTheCrescentBackInItsOwnRunningFolder()"),
-            ("UpdateEndToEndTests.cs", "public void TheLauncherUpdatesItsOwnFolderFromTheLoopbackGitHubAndRestartsIntoTheNewFiles()"),
             ("WindowsSelfTestEndTests.cs", "private string " + "Install()"),            // in two parts: this line is not the declaration looked for
         })
         {
             string body = WindowsLauncherBoxTests.Body(File.ReadAllText(Path.Combine(tests, file)), member);
             Assert.Matches(@"^\s*(if \(!OperatingSystem\.IsWindows\(\)\)\s*\{\s*Assert\.Skip\([^;]*\);\s*\}\s*)?if \(Environment\.GetEnvironmentVariable\(""GITHUB_ACTIONS""\) == ""true""\)\s*\{(\s*//[^\n]*\n)*\s*Assert\.Skip\(", body);
         }
-
-        // one more test restarts into a launcher that runs --selftest and is about the launcher before it: it runs there too, and only the restarted
-        // launcher's report is not judged on a hosted runner. Until a self-test always ended, that report never came there, and "no report" passed; the
-        // first report from that machine must not be what turns the run red
-        string restart = WindowsLauncherBoxTests.Body(File.ReadAllText(Path.Combine(tests, "UpdateButtonTests.cs")), "private (string Report, int Exit) PressInTheRealLauncherAndRestart(");
-        Assert.Matches(@"if \(Environment\.GetEnvironmentVariable\(""GITHUB_ACTIONS""\) != ""true""\)\s*\{(\s*//[^\n]*\n)*\s*Assert\.DoesNotContain\(""FAIL"", after, StringComparison\.Ordinal\);\s*\}", restart);
-        _ = Assert.Single(Regex.Matches(restart, @"Assert\.[A-Za-z]+\("));               // nothing else there judges the restarted launcher
     }
 
     // -- the real launcher --------------------------------------------------------------------------------------------
@@ -132,13 +123,13 @@ public sealed class WindowsSelfTestEndTests : IDisposable
             Assert.Skip("runs the WPF launcher's --selftest, which no test of this kind has yet passed on GitHub's hosted Windows runner; run it on a Windows desktop");
         }
 
-        string? output = UpdateEndToEndTests.LauncherOutput();
+        string? output = WindowsDistributionTests.LauncherOutput();
         if (output is null)
         {
             Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
         }
 
-        return UpdateEndToEndTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
+        return WindowsDistributionTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
     }
 
     /// <summary>
@@ -156,7 +147,7 @@ public sealed class WindowsSelfTestEndTests : IDisposable
         info.Environment.Remove("TSUKI_GAME_DIR");
         using Process launcher = Process.Start(info)!;
         Task<string> error = launcher.StandardError.ReadToEndAsync();
-        Assert.True(UpdateEndToEndTests.EndedOrStopped(launcher, 120_000), "the launcher's self-test did not end within two minutes (it was stopped)");
+        Assert.True(WindowsDistributionTests.EndedOrStopped(launcher, 120_000), "the launcher's self-test did not end within two minutes (it was stopped)");
         return (launcher.ExitCode, error.Wait(10_000) ? error.Result : "(the error stream did not close)");
     }
 
@@ -223,13 +214,13 @@ public sealed class WindowsSelfTestEndTests : IDisposable
         using (Process waits = Process.Start(OperatingSystem.IsWindows() ? Waiting("/d", "/c", "pause") : Waiting("600"))!)
         {
             var clock = Stopwatch.StartNew();
-            Assert.False(UpdateEndToEndTests.EndedOrStopped(waits, 1000));
+            Assert.False(WindowsDistributionTests.EndedOrStopped(waits, 1000));
             Assert.True(waits.HasExited, "the process the test started is gone once the wait has run out");
             Assert.True(clock.Elapsed < TimeSpan.FromSeconds(60), $"stopping it took {clock.Elapsed.TotalSeconds:0.0} s");
         }
 
         using Process ends = Process.Start(OperatingSystem.IsWindows() ? Waiting("/d", "/c", "exit 3") : Waiting("0"))!;
-        Assert.True(UpdateEndToEndTests.EndedOrStopped(ends, 60_000));
+        Assert.True(WindowsDistributionTests.EndedOrStopped(ends, 60_000));
         Assert.Equal(OperatingSystem.IsWindows() ? 3 : 0, ends.ExitCode);
     }
 }

@@ -237,7 +237,7 @@ public sealed partial class LauncherModel
     public int AchievementPercent => _achievements.Summary.Percent;
 
     /// <summary>"12 of 30 earned".</summary>
-    public string AchievementCountLine => _achievements.Summary.CountLine;
+    public string AchievementCountLine => Chinese ? $"已解锁 {_achievements.Summary.Earned} / {_achievements.Summary.Total}" : _achievements.Summary.CountLine;
 
     /// <summary>True when trophies.ini could not be read (the page says so).</summary>
     public bool AchievementsDamaged => _achievements.Summary.Damaged;

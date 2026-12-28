@@ -36,7 +36,7 @@ public sealed partial class LauncherModel
 
     /// <summary>
     /// True when the launcher may write the program icons: the window of a self-contained publish (a release folder, <see cref="ExeIconStamp.IsSelfContained"/>),
-    /// and the stamp self-test (<c>--stamp-selftest</c>). The other verification modes (<c>--render</c>, <c>--selftest</c>, <c>--update-selftest</c>) and a
+    /// and the stamp self-test (<c>--stamp-selftest</c>). The other verification modes (<c>--render</c>, <c>--selftest</c>) and a
     /// build output of the source leave the folder they run from as it is.
     /// </summary>
     public bool StampProgramIcons { get; set; }
@@ -67,7 +67,8 @@ public sealed partial class LauncherModel
     public bool ProgramIconSwitchEnabled => !Build.IsPersonal;
 
     /// <summary>The line under the switch, and after a stamp that could not do what the switch asks, why (<see cref="ProgramIconNote"/>).</summary>
-    public string ProgramIconDescription => Build.IsPersonal
+    public string ProgramIconDescription => Chinese ? "使用从你的游戏文件中提取的角色图标。关闭后使用月牙图标。"
+        : Build.IsPersonal
         ? "Personal build: Tsukihime.exe and TsukihimeLauncher.exe carry her face from the build itself."
         : "Tsukihime.exe and TsukihimeLauncher.exe show her face, made from your game files. Off: the port's moon icon." + (_programIconNote.Length > 0 ? " " + _programIconNote : string.Empty);
 
@@ -104,16 +105,6 @@ public sealed partial class LauncherModel
         return next;
     }
 
-    /// <summary>
-    /// Waits until no stamp runs. The update (<see cref="RunUpdateAsync"/>) calls it after it has set <c>_updateRunning</c>, so no stamp starts after it: the two
-    /// never rename the programs or probe the folder at the same time (review of K43).
-    /// </summary>
-    private async Task WaitForStampAsync()
-    {
-        await _stampGate.WaitAsync();
-        _stampGate.Release();
-    }
-
     private async Task RunStampAsync(string why)
     {
         await _stampGate.WaitAsync();
@@ -122,13 +113,6 @@ public sealed partial class LauncherModel
             if (Build.IsPersonal)
             {
                 LogStamp($"program icons: personal build, its programs carry Arcueid from the build ({Build.InformationalVersion}); nothing is written");
-                return;
-            }
-
-            if (UpdateBusy || _updateRunning)
-            {
-                // review of K43: from the moment Update now is pressed (RunUpdateAsync waits for a stamp that runs, then none starts until the update is over)
-                LogStamp($"program icons ({why}): not now, an update is being installed");
                 return;
             }
 

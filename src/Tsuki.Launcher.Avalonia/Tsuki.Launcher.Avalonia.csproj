@@ -39,6 +39,8 @@
     <Compile Include="..\Tsuki.Launcher\Core\GameLauncher.cs" Link="Core\GameLauncher.cs" />
     <Compile Include="..\Tsuki.Launcher\Core\ReleaseSums.cs" Link="Core\ReleaseSums.cs" />
     <Compile Include="..\Tsuki.Launcher\Core\ReleaseVersion.cs" Link="Core\ReleaseVersion.cs" />
+    <Compile Include="..\Tsuki.Launcher\Core\LauncherBuild.cs" Link="Core\LauncherBuild.cs" />
+    <Compile Include="..\Tsuki.Launcher\Core\UpdateTexts.cs" Link="Core\UpdateTexts.cs" />
     <Compile Include="..\Tsuki.Launcher\Core\UpdateSource.cs" Link="Core\UpdateSource.cs" />
     <Compile Include="..\Tsuki.Launcher\Core\UpdateFeed.cs" Link="Core\UpdateFeed.cs" />
     <Compile Include="..\Tsuki.Launcher\Core\UpdateClient.cs" Link="Core\UpdateClient.cs" />

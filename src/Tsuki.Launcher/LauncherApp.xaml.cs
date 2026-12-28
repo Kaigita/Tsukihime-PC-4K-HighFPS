@@ -6,11 +6,6 @@
 //   TsukihimeLauncher.exe --render OUTDIR [--game DIR] [--data DIR] [--page NAME] [--height PIXELS] [--scale PERCENT]
 //                                                    draws every page offscreen to PNG files and exits; no window is ever shown (verification mode).
 //                                                    --scale 150 draws them as on a screen at 150 % (100 to 300)
-//   TsukihimeLauncher.exe --update-selftest FILE --data DIR --update-api http://127.0.0.1:PORT/ [--update-current X.Y.Z]
-//                                                    package K40: checks a loopback stand-in of GitHub, installs the update it offers over the launcher's own folder
-//                                                    and restarts into the new launcher, which runs --selftest FILE.after.txt (verification mode, no window)
-//   --after-update PID --updated-from X.Y.Z          given by an update to the launcher it restarts into: wait for the old one to end, delete its .old files
-//   --update-api URL [--update-current X.Y.Z]        a loopback address only: the check asks that server instead of api.github.com (tests)
 //   TsukihimeLauncher.exe --stamp-selftest FILE --data DIR [--game DIR] [--stamp-off]
 //                                                    package K43: builds the Arcueid icon from the game folder into the profile DIR, writes it (or, with --stamp-off,
 //                                                    the port's crescent) into Tsukihime.exe and TsukihimeLauncher.exe of the launcher's own folder exactly as the
@@ -26,13 +21,10 @@ namespace Tsuki.Launcher;
 /// <summary>The WPF application.</summary>
 public partial class LauncherApp : Application
 {
-    private const string Usage = "usage: TsukihimeLauncher [--game DIR] [--data DIR] [--maintenance] [--render OUTDIR [--page NAME] [--height PIXELS] [--scale PERCENT]] [--selftest FILE] [--update-selftest FILE --update-api URL [--update-current X.Y.Z]] [--stamp-selftest FILE --data DIR [--stamp-off]]";
-
-    /// <summary>The arguments an update does not pass on to the launcher it restarts into (each takes one value).</summary>
-    private static readonly string[] UpdateOnlyArguments = ["--after-update", "--updated-from", "--update-current", "--update-selftest", "--selftest", "--render", "--page", "--height", "--scale"];
+    private const string Usage = "usage: TsukihimeLauncher [--game DIR] [--data DIR] [--maintenance] [--render OUTDIR [--page NAME] [--height PIXELS] [--scale PERCENT]] [--selftest FILE] [--stamp-selftest FILE --data DIR [--stamp-off]]";
 
     /// <summary>The verification modes. Nobody watches them, so they never open a box: it would wait for a click on the screen of whoever started them (package R1).</summary>
-    private static readonly string[] VerificationModes = ["--render", "--selftest", "--update-selftest", "--stamp-selftest"];
+    private static readonly string[] VerificationModes = ["--render", "--selftest", "--stamp-selftest"];
 
     private LauncherPaths _paths = LauncherPaths.ForUser();
 
@@ -47,7 +39,6 @@ public partial class LauncherApp : Application
     private Mutex? _instance;
     private EventWaitHandle? _showRequest;
     private RegisteredWaitHandle? _showListener;
-    private string[] _args = [];
     private LauncherModel? _windowModel;
 
     /// <inheritdoc/>
@@ -66,38 +57,16 @@ public partial class LauncherApp : Application
         string? render = null;
         string? only = null;
         string? selfTest = null;
-        string? updateSelfTest = null;
-        string? updateApi = null;
-        string? updateCurrent = null;
-        int afterUpdate = 0;
-        string? updatedFrom = null;
         string? stampSelfTest = null;
         bool stampOff = false;
         bool maintenance = false;
         string? bad = null;
-        _args = e.Args;
         for (int i = 0; i < e.Args.Length && bad is null; i++)
         {
             switch (e.Args[i])
             {
                 case "--maintenance":
                     maintenance = true;
-                    break;
-                case "--update-selftest" when i + 1 < e.Args.Length:
-                    updateSelfTest = e.Args[++i];
-                    break;
-                case "--update-api" when i + 1 < e.Args.Length:
-                    updateApi = e.Args[++i];
-                    break;
-                case "--update-current" when i + 1 < e.Args.Length:
-                    updateCurrent = e.Args[++i];
-                    break;
-                case "--after-update" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out int pid):
-                    afterUpdate = pid;
-                    i++;
-                    break;
-                case "--updated-from" when i + 1 < e.Args.Length:
-                    updatedFrom = e.Args[++i];
                     break;
                 case "--stamp-selftest" when i + 1 < e.Args.Length:
                     stampSelfTest = e.Args[++i];
@@ -134,34 +103,17 @@ public partial class LauncherApp : Application
             }
         }
 
-        // package K40: an update source other than GitHub is only ever the loopback address (a test's stand-in), and only then may the current version be pretended
-        UpdateSource? source = null;
-        ReleaseVersion pretend = default;
-        if (bad is null && updateApi is not null)
-        {
-            source = Uri.TryCreate(updateApi, UriKind.Absolute, out Uri? api) && HostPolicy.Loopback.Allows(api) ? UpdateSource.ForLoopback(api) : null;
-            bad = source is null ? "--update-api takes a loopback address (http://127.0.0.1:PORT/) only" : null;
-        }
-
-        if (bad is null && updateCurrent is not null && (source is null || !ReleaseVersion.TryParse(updateCurrent, out pretend)))
-        {
-            bad = "--update-current takes X.Y.Z and needs --update-api";
-        }
-
-        if (bad is null && updateSelfTest is not null && source is null)
-        {
-            bad = "--update-selftest needs --update-api (the self-test never talks to GitHub)";
-        }
-
-        if (bad is null && updatedFrom is not null && !ReleaseVersion.TryParse(updatedFrom, out _))
-        {
-            bad = "--updated-from takes X.Y.Z";
-        }
-
         // package K43: the stamp self-test changes the programs of the launcher's folder, so it only ever runs on a profile of its own (never the player's)
         if (bad is null && stampSelfTest is not null && data is null)
         {
             bad = "--stamp-selftest needs --data DIR (a temporary profile)";
+        }
+
+        // The automated save/restore tests write a whole profile. Never let a typo select real player data.
+        if (bad is null && (selfTest is not null || stampSelfTest is not null)
+            && (string.IsNullOrWhiteSpace(data) || !new LauncherPaths(data).SuitableForSelfTest))
+        {
+            bad = "self-tests require --data DIR pointing to a separate temporary profile";
         }
 
         if (bad is null && stampOff && stampSelfTest is null)
@@ -176,7 +128,7 @@ public partial class LauncherApp : Application
             if (_unattended)
             {
                 Console.Error.WriteLine(message);
-                WriteUsageError(render, selfTest ?? updateSelfTest ?? stampSelfTest, message);
+                WriteUsageError(render, selfTest ?? stampSelfTest, message);
             }
             else
             {
@@ -225,21 +177,9 @@ public partial class LauncherApp : Application
             }, null, Timeout.Infinite, executeOnlyOnce: false);
         }
 
-        // The original window, shell and pages serve both the local game and the upstream tools.
-        bool local = !maintenance && afterUpdate == 0 && updatedFrom is null && source is null
-            && selfTest is null && updateSelfTest is null && stampSelfTest is null;
+        bool local = !maintenance && selfTest is null && stampSelfTest is null;
+        UiLanguage.Current.Apply(local && LauncherLocale.Load(paths.DataDirectory, CultureInfo.CurrentUICulture.Name));
         var model = new LauncherModel(paths, AppContext.BaseDirectory, game, local);
-        if (source is not null)
-        {
-            model.UpdateSource = source;
-            model.CurrentVersionOverride = updateCurrent is null ? null : pretend;
-        }
-
-        // package K40: the launcher an update restarted into waits for the old one to end, then deletes the .old files the update left (also at every other start,
-        // when an earlier cleanup found a file still in use). The window waits for its single-instance mutex first, so that a second start never cleans up under
-        // a launcher that is downloading an update.
-        int left = selfTest is not null || updateSelfTest is not null || render is not null ? AfterUpdate(afterUpdate, model) : 0;
-        ReleaseVersion? from = updatedFrom is not null && ReleaseVersion.TryParse(updatedFrom, out ReleaseVersion f) ? f : null;
         if (selfTest is not null)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -248,7 +188,7 @@ public partial class LauncherApp : Application
                 string report;
                 try
                 {
-                    report = await OffscreenRender.SelfTestAsync(model, paths, game, from is { } v ? (v, left) : null);
+                    report = await OffscreenRender.SelfTestAsync(model, paths, game);
                 }
                 catch (Exception ex)
                 {
@@ -284,57 +224,6 @@ public partial class LauncherApp : Application
             return;
         }
 
-        if (updateSelfTest is not null)
-        {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            string reportPath = Path.GetFullPath(updateSelfTest);
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                string? restartInto = null;
-                ReleaseVersion updatedFromVersion = default;
-                model.RestartRequested = (exe, old) =>
-                {
-                    restartInto = exe;
-                    updatedFromVersion = old;
-                };
-                string report;
-                try
-                {
-                    report = await OffscreenRender.UpdateSelfTestAsync(model);
-                }
-                catch (Exception ex)
-                {
-                    // v0.1.9 FIXES D11 W-1: as in --selftest, an exception here left the launcher running without a report
-                    report = "FAIL  the self-test stopped: " + ex + Environment.NewLine;
-                }
-
-                bool ok = !report.Contains("FAIL", StringComparison.Ordinal) && restartInto is not null;
-                if (ok)
-                {
-                    // the new launcher proves it runs: its own self-test on the same profile, after it has cleaned up behind this one
-                    var info = new ProcessStartInfo(restartInto!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(restartInto)! };
-                    foreach (string a in new[] { "--selftest", reportPath + ".after.txt", "--data", paths.DataDirectory, "--after-update", Environment.ProcessId.ToString(CultureInfo.InvariantCulture), "--updated-from", updatedFromVersion.ToString() })
-                    {
-                        info.ArgumentList.Add(a);
-                    }
-
-                    try
-                    {
-                        using Process? started = Process.Start(info);
-                        report += $"ok    the new launcher was started (process {started?.Id.ToString(CultureInfo.InvariantCulture) ?? "?"}): {restartInto}{Environment.NewLine}";
-                    }
-                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                    {
-                        report += $"FAIL  the new launcher could not be started: {ex.Message}{Environment.NewLine}";
-                        ok = false;
-                    }
-                }
-
-                EndSelfTest(reportPath, report, ok);
-            });
-            return;
-        }
-
         if (render is not null)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -358,10 +247,8 @@ public partial class LauncherApp : Application
             return;
         }
 
-        left = local ? 0 : AfterUpdate(afterUpdate, model);
         var window = new MainWindow(model);
         MainWindow = window;
-        model.RestartRequested = RestartInto;
         // package K43: the window writes Arcueid (or the crescent, Help & about) into the two programs of its folder once the game folder is read, off its thread.
         // Only in a release folder (a self-contained publish, as every release zip is): a build output of the source would keep a stamped program over later
         // builds, which copy the apphost only when it is newer (review of K43)
@@ -377,96 +264,6 @@ public partial class LauncherApp : Application
 
         window.Show();
         _ = model.RefreshAsync();
-        if (from is { } updated)
-        {
-            model.SayUpdated(updated);
-        }
-
-        model.CheckOnStart();
-        if (left > 0)
-        {
-            // an .old file was still in use (the old launcher took long to end): one more try a little later, off the window's thread
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(5));
-                int still = UpdateInstaller.Cleanup(AppContext.BaseDirectory);
-                model.Log.Write($"update cleanup again: {still.ToString(CultureInfo.InvariantCulture)} file(s) left for the next start");
-                if (still == 0 && model.StampProgramIcons)
-                {
-                    // package K43, review: the first stamp of this start left the folder alone while update-staging was there; the programs the update brought
-                    // with the crescent get the icon the switch asks for now, not only at the next start
-                    _ = Dispatcher.InvokeAsync(() => model.StampIconsAsync("the last update's clean-up finished"));
-                }
-            });
-        }
-    }
-
-    /// <summary>Waits for the launcher an update replaced (up to 30 s), then removes what the update left. Returns how many .old files are still there.</summary>
-    private static int AfterUpdate(int pid, LauncherModel model)
-    {
-        if (pid > 0)
-        {
-            try
-            {
-                using Process old = Process.GetProcessById(pid);
-                if (!old.WaitForExit(30_000))
-                {
-                    model.Log.Write($"update: the old launcher (process {pid.ToString(CultureInfo.InvariantCulture)}) has not ended after 30 s");
-                }
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // it has ended already
-            }
-        }
-
-        if (!Directory.Exists(new UpdateStaging(AppContext.BaseDirectory).Root))
-        {
-            return 0;
-        }
-
-        int left = UpdateInstaller.Cleanup(AppContext.BaseDirectory);
-        for (int attempt = 0; left > 0 && pid > 0 && attempt < 10; attempt++)
-        {
-            Thread.Sleep(300);
-            left = UpdateInstaller.Cleanup(AppContext.BaseDirectory);
-        }
-
-        model.Log.Write(left == 0 ? "update cleanup: the .old files and the staging folder are gone" : $"update cleanup: {left.ToString(CultureInfo.InvariantCulture)} file(s) still in use, removed at the next start");
-        return left;
-    }
-
-    /// <summary>Starts the new launcher an update installed, with this launcher's arguments, and ends this one (package K40).</summary>
-    private void RestartInto(string exe, ReleaseVersion from)
-    {
-        var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
-        for (int i = 0; i < _args.Length; i++)
-        {
-            if (UpdateOnlyArguments.Contains(_args[i], StringComparer.Ordinal))
-            {
-                i++;                                    // the option and its value
-                continue;
-            }
-
-            info.ArgumentList.Add(_args[i]);
-        }
-
-        info.ArgumentList.Add("--after-update");
-        info.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-        info.ArgumentList.Add("--updated-from");
-        info.ArgumentList.Add(from.ToString());
-        _instance?.Dispose();                           // the new launcher takes the single-instance mutex
-        _instance = null;
-        try
-        {
-            using Process? started = Process.Start(info);
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            Box($"The update is installed, but the new launcher could not be started ({e.Message}). Start TsukihimeLauncher.exe again.", MessageBoxImage.None);
-        }
-
-        Shutdown(0);
     }
 
     /// <summary>

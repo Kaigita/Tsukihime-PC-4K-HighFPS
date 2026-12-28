@@ -1,6 +1,4 @@
-// Package K42 (GitHub issue #6, "Something around this corner"): the footer's update button is always shown. The states (UpdateButtonState: text, enabled, gold
-// look, tooltip), the toast after a manual check against the loopback stand-in of GitHub (FakeGitHub; no test talks to GitHub), the personal build, the footer's
-// XAML and theme, and the real TsukihimeLauncher.exe of this build pressing its button in the verification mode (--update-selftest, no window).
+// The shared button-state logic still serves the Unix launcher. Windows uses offline ZIP distribution.
 using System.Net.Sockets;
 using System.Xml.Linq;
 using Tsuki.Launcher.Core;
@@ -142,161 +140,33 @@ public sealed class UpdateButtonTests : IDisposable
     }
 
     [Fact]
-    public void TheFooterAlwaysShowsTheButtonLeftOfLogAndTheStatusLineTrims()
+    public void TheWindowsFooterKeepsLogAndPlayButNoOnlineUpdater()
     {
-        XDocument shell = XDocument.Load(Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher", "Shell.xaml"));
-        XElement button = shell.Descendants(Xaml + "Button").Single(b => (string?)b.Attribute(X + "Name") == "UpdateButton");
-        Assert.Null(button.Attribute("Visibility"));                                       // always there (K40 hid it without a release)
-        Assert.Equal("{Binding UpdateButtonCommand}", (string?)button.Attribute("Command"));
-        Assert.Equal("{Binding UpdateButtonLabel}", (string?)button.Attribute("Content"));
-        Assert.Equal("{Binding UpdateButtonLabel}", (string?)button.Attribute("AutomationProperties.Name"));
-        Assert.Equal("{Binding UpdateButtonToolTip}", (string?)button.Attribute("ToolTip"));
-        Assert.Equal("True", (string?)button.Attribute("ToolTipService.ShowOnDisabled"));      // review of K42: "Checking…" and a busy update are disabled, and WPF hides their tooltips otherwise
-        Assert.Equal("{StaticResource CheckUpdatesButton}", (string?)button.Attribute("Style"));
-
-        // left of Log in the same row; Log and the quiet button are both 42 high
-        XElement footer = button.Parent!;
-        XElement log = footer.Elements(Xaml + "Button").Single(b => (string?)b.Attribute("Content") == "Log");
-        Assert.Equal("1", (string?)button.Attribute("Grid.Column"));
-        Assert.Equal("2", (string?)log.Attribute("Grid.Column"));
+        string root = Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher");
+        XDocument shell = XDocument.Load(Path.Combine(root, "Shell.xaml"));
+        var play = shell.Descendants(Xaml + "Button").Single(b => (string?)b.Attribute(X + "Name") == "PlayButton");
+        var footer = play.Parent!;
+        var log = footer.Elements(Xaml + "Button").Single(b => (string?)b.Attribute("Command") == "{Binding OpenLogCommand}");
+        Assert.Equal("1", (string?)log.Attribute("Grid.Column"));
+        Assert.Equal("2", (string?)play.Attribute("Grid.Column"));
         Assert.Equal("42", (string?)log.Attribute("Height"));
-        Assert.True(footer.Elements().ToList().IndexOf(button) < footer.Elements().ToList().IndexOf(log), "the button comes before Log in the tab order");
-
-        // the status line has only the room the buttons leave: not in a horizontal StackPanel (which would give it infinite width and never trim)
-        XElement status = footer.Descendants(Xaml + "TextBlock").Single(t => (string?)t.Attribute("Text") == "{Binding StatusLine}");
+        Assert.Equal([log, play], footer.Elements(Xaml + "Button"));
+        Assert.Equal("{DynamicResource Ui.Log}", (string?)log.Attribute("Content"));
+        Assert.Equal("{Binding PlayCommand}", (string?)play.Attribute("Command"));
+        var status = footer.Descendants(Xaml + "TextBlock").Single(t => (string?)t.Attribute("Text") == "{Binding StatusLine}");
         Assert.Equal("CharacterEllipsis", (string?)status.Attribute("TextTrimming"));
         Assert.NotEqual(Xaml + "StackPanel", status.Parent!.Name);
-
-        // both looks are in the theme, the quiet one at Log's height
-        XDocument theme = XDocument.Load(Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher", "Themes", "Theme.xaml"));
-        XElement[] styles = [.. theme.Root!.Elements(Xaml + "Style")];
-        foreach (string key in new[] { UpdateButtonState.Of(false, false, false, null).StyleKey, UpdateButtonState.Of(false, false, false, Sample("v1.0.0")).StyleKey })
+        Assert.DoesNotContain("UpdateButton", shell.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("UpdateOverlay", shell.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("CheckForUpdates", File.ReadAllText(Path.Combine(root, "Views", "HelpPage.xaml")), StringComparison.Ordinal);
+        string startup = File.ReadAllText(Path.Combine(root, "LauncherApp.xaml.cs"));
+        foreach (string old in new[] { "UpdateInstaller", "CheckOnStart", "--update-api", "--update-selftest", "--after-update", "RestartInto" })
         {
-            Assert.Contains(styles, s => (string?)s.Attribute(X + "Key") == key);
+            Assert.DoesNotContain(old, startup, StringComparison.Ordinal);
         }
 
-        XElement quiet = styles.Single(s => (string?)s.Attribute(X + "Key") == "CheckUpdatesButton");
-        Assert.Contains(quiet.Elements(Xaml + "Setter"), s => (string?)s.Attribute("Property") == "Height" && (string?)s.Attribute("Value") == "42");
-
-        // the render's narrow footer (update_footer_narrow.png) is drawn at the window's real smallest width
-        string minWidth = (string?)XDocument.Load(Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher", "MainWindow.xaml")).Root!.Attribute("MinWidth") ?? "none";
-        Assert.Contains($"private const int MainWindowMinWidth = {minWidth};", File.ReadAllText(Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher", "OffscreenRender.cs")), StringComparison.Ordinal);
-    }
-
-    /// <summary>The installed copy of the launcher's build output presses its footer button against <paramref name="api"/> (no window); null when there is no build output.</summary>
-    private (string Report, int Exit)? PressInTheRealLauncher(Uri api, params string[] extra)
-    {
-        string? output = UpdateEndToEndTests.LauncherOutput();
-        if (output is null)
-        {
-            return null;
-        }
-
-        string install = UpdateEndToEndTests.CopyInstall(output, Path.Combine(_dir, "Tsukihime-" + Guid.NewGuid().ToString("N")[..6]));
-        (string report, string after, int exit) = UpdateEndToEndTests.RunUpdate(install, Path.Combine(_dir, "profile"), api, _dir, extra);
-        Assert.Equal("(no report of the new launcher)", after);
-        return (report, exit);
-    }
-
-    [Fact]
-    public void TheRealLauncherSaysItIsTheNewestAfterAPress()
-    {
-        using var server = new FakeGitHub();
-        server.List(Repo, Publish(server));
-        if (PressInTheRealLauncher(server.Base, "--update-current", _version.ToString()) is not { } run)
-        {
-            Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
-            return;
-        }
-
-        Assert.Equal(1, run.Exit);                                                         // the self-test is about updating: no update is its one FAIL
-        Assert.Contains("ok    before the check the footer button reads \"Check for updates\" in the quiet look and can be pressed", run.Report, StringComparison.Ordinal);
-        Assert.Contains("ok    while it checks the footer button reads \"Checking…\" and is disabled", run.Report, StringComparison.Ordinal);
-        Assert.Contains($"ok    after the press the footer button reads \"Check for updates\" (quiet, enabled); outcome Newest; toast \"You have the newest version ({_version.Tag}).\"", run.Report, StringComparison.Ordinal);
-        Assert.Contains($"FAIL  the check found an update (none; You have the newest version, {_version.Tag}", run.Report, StringComparison.Ordinal);
-        Assert.Single(run.Report.Split('\n'), l => l.StartsWith("FAIL", StringComparison.Ordinal));
-        Assert.Equal(new[] { $"/repos/{Repo}/releases?per_page=20" }, server.Requests.Select(r => r.Path));   // one check, nothing downloaded
-    }
-
-    [Fact]
-    public void TheRealLauncherSaysItCouldNotReachGitHubWhenOffline()
-    {
-        if (PressInTheRealLauncher(new Uri($"http://127.0.0.1:{ClosedPort()}/")) is not { } run)
-        {
-            Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
-            return;
-        }
-
-        Assert.Equal(1, run.Exit);
-        Assert.Contains("ok    while it checks the footer button reads \"Checking…\" and is disabled", run.Report, StringComparison.Ordinal);
-        Assert.Contains($"ok    after the press the footer button reads \"Check for updates\" (quiet, enabled); outcome Failed; toast \"{UpdateButtonState.FailedToast}\"", run.Report, StringComparison.Ordinal);
-        Assert.Contains("FAIL  the check found an update (none; Could not check for updates (no connection", run.Report, StringComparison.Ordinal);
-        Assert.Single(run.Report.Split('\n'), l => l.StartsWith("FAIL", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheRealLauncherTurnsTheButtonGoldAndOpensTheOverlayWhenAPressFindsARelease()
-    {
-        string? output = UpdateEndToEndTests.LauncherOutput();
-        if (output is null)
-        {
-            Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
-        }
-
-        // a release that the update would install: the build's own files (it is installed and restarted into; the K40 tests check that part)
-        string zipName = UpdateSource.ZipAssetName(_version);
-        string zip = ReleaseFiles.Zip(UpdateEndToEndTests.CopyInstall(output, Path.Combine(_dir, "release")), Path.Combine(_dir, zipName));
-        string sums = ReleaseFiles.Sums(Path.Combine(_dir, UpdateSource.SumsAssetName), zip);
-        using var server = new FakeGitHub();
-        server.List(Repo, server.Release(Repo, _version.Tag, [(zipName, zip), (UpdateSource.SumsAssetName, sums)]));
-        (string report, int exit) = PressInTheRealLauncherAndRestart(output, server.Base, "--update-current", Older.ToString());
-
-        Assert.True(exit == 0, report);
-        Assert.DoesNotContain("FAIL", report, StringComparison.Ordinal);
-        Assert.Contains("ok    while it checks the footer button reads \"Checking…\" and is disabled", report, StringComparison.Ordinal);
-        Assert.Contains($"ok    after the press the footer button reads \"Update to {_version.Tag}\" (gold, enabled); outcome Newer; toast \"\"", report, StringComparison.Ordinal);
-        Assert.Contains($"ok    the footer offers \"Update to {_version.Tag}\" in the gold look", report, StringComparison.Ordinal);
-        Assert.Contains("ok    the manual check opened the overlay at once", report, StringComparison.Ordinal);
-    }
-
-    private (string Report, int Exit) PressInTheRealLauncherAndRestart(string output, Uri api, params string[] extra)
-    {
-        string install = UpdateEndToEndTests.CopyInstall(output, Path.Combine(_dir, "Tsukihime"));
-        (string report, string after, int exit) = UpdateEndToEndTests.RunUpdate(install, Path.Combine(_dir, "profile"), api, _dir, extra);
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
-        {
-            // v0.1.9 FIXES D11 W-1: the launcher the update restarts into runs --selftest. On GitHub's hosted Windows runner that self-test never wrote a
-            // report, so this line saw "(no report of the new launcher)" there and passed. A self-test now always ends with a report, and what it measures
-            // on that machine (the display, the fonts) nobody can look at from here: its lines are judged on a Windows desktop only, as in the tests that
-            // are skipped there; the old launcher's report, which is what this test is about, is judged everywhere
-            Assert.DoesNotContain("FAIL", after, StringComparison.Ordinal);
-        }
-
-        return (report, exit);
-    }
-
-    [Fact]
-    public void TheRealLauncherOfAPersonalBuildOnlySaysItDoesNotUpdateItself()
-    {
-        string? output = UpdateEndToEndTests.LauncherOutput();
-        if (output is null)
-        {
-            Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
-        }
-
-        string install = UpdateEndToEndTests.CopyInstall(output, Path.Combine(_dir, "Tsukihime"));
-        File.WriteAllText(Path.Combine(install, UpdateInstaller.PersonalNote), "PERSONAL BUILD OF THE TSUKIHIME PC PORT - DO NOT SHARE");
-        using var server = new FakeGitHub();
-        server.List(Repo, Publish(server));
-        (string report, string after, int exit) = UpdateEndToEndTests.RunUpdate(install, Path.Combine(_dir, "profile"), server.Base, _dir, "--update-current", "0.0.1");
-
-        Assert.Equal(1, exit);
-        Assert.Equal("(no report of the new launcher)", after);
-        Assert.Contains("ok    before the check the footer button reads \"Check for updates\" in the quiet look and can be pressed", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("while it checks", report, StringComparison.Ordinal);
-        Assert.Contains($"ok    after the press the footer button reads \"Check for updates\" (quiet, enabled); outcome no check; toast \"{UpdateButtonState.PersonalToast}\"", report, StringComparison.Ordinal);
-        Assert.Contains("FAIL  the check found an update (none; Personal build: updates are off.)", report, StringComparison.Ordinal);
-        Assert.Empty(server.Requests);                                                    // the press asked nothing
-        Assert.Contains("update button: personal build, no check", File.ReadAllText(Path.Combine(_dir, "profile", LauncherLog.FileName)), StringComparison.Ordinal);
+        string project = File.ReadAllText(Path.Combine(root, "Tsuki.Launcher.csproj"));
+        Assert.Contains("Compile Remove=\"Core\\Update*.cs\"", project, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(root, "LauncherModel.Updates.cs")));
     }
 }

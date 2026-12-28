@@ -70,8 +70,6 @@ public partial class MainWindow : Window
         };
         model.BrowseRequested += OnBrowse;
         model.ImportRequested += OnImport;
-        // package K40: closing the window during an update's download cancels it (the staging folder goes with it; nothing of the launcher's folder was changed yet)
-        Closing += (_, _) => model.CancelUpdate();
         // the launcher comes back the way it was (a maximised one stays maximised) and takes the foreground only when the game failed and the toast needs eyes
         WindowState before = WindowState.Normal;
         model.GameStarted += () =>
@@ -127,7 +125,7 @@ public partial class MainWindow : Window
 
     private async void OnBrowse()
     {
-        var dialog = new OpenFolderDialog { Title = "Choose the CUSA47999 folder (it holds eboot.bin and image\\)", Multiselect = false };
+        var dialog = new OpenFolderDialog { Title = UiLanguage.Current.Chinese ? "选择包含 eboot.bin 和 image 的 CUSA47999 文件夹" : "Choose the CUSA47999 folder (it holds eboot.bin and image\\)", Multiselect = false };
         string current = GameFolderCheck.Resolve(_model.FolderText);
         if (Directory.Exists(current))
         {
@@ -142,7 +140,7 @@ public partial class MainWindow : Window
 
     private void OnImport()
     {
-        var dialog = new OpenFileDialog { Title = "Choose a PS4 save image (savedata000)", CheckFileExists = true, Filter = "PS4 save image (4 MiB)|*|All files|*.*" };
+        var dialog = new OpenFileDialog { Title = UiLanguage.Current.Chinese ? "选择 PS4 存档镜像 (savedata000)" : "Choose a PS4 save image (savedata000)", CheckFileExists = true, Filter = UiLanguage.Current.Chinese ? "PS4 存档镜像 (4 MiB)|*|所有文件|*.*" : "PS4 save image (4 MiB)|*|All files|*.*" };
         string? shad = _model.ShadImage;
         if (shad is not null && Path.GetDirectoryName(shad) is { } dir)
         {

@@ -1,10 +1,14 @@
-# Tsukihime PC port
+# Tsukihime PC port · Enhanced 1.0.3 for Windows x64
 
 <p align="center"><img width="520" alt="Tsukihime logo" src="assets/branding/tsukihime-logo.png" /></p>
 
-A native Windows and Linux port of *TSUKIHIME -A piece of blue glass moon-*, with an experimental macOS build. It plays your own extracted PS4 game files directly, without converting them.
-
 The **[setup guide](docs/SETUP_GUIDE.md)** covers everything in detail. Windows downloads include it as `SETUP_GUIDE.txt`, also on the launcher's Help & about page.
+
+**Windows 增强版** · 下载此分支发布页的 **Tsuki-Enhanced-1.0.3-win-x64.zip**，完整解压后运行 **TsukihimeLauncher.exe**。请自行提供 PS4 游戏文件。启动器右上角可以切换中文与英文。两个增强选项首次运行均开启，帧率默认为自动。详见[中英文说明](docs/ENHANCED.md)。
+
+**Windows Enhanced** · This fork is based on [upstream v0.1.12](https://github.com/Take00C/Tsukihime-Native-PC-Port/tree/v0.1.12). Its Windows ZIP includes both programs and the runtime. The launcher has no online updater. See the [enhanced edition guide](docs/ENHANCED.md) for display behavior, manual upgrades and source builds. Linux and macOS instructions below describe the upstream ports.
+
+A native Windows and Linux port of *TSUKIHIME -A piece of blue glass moon-*, with an experimental macOS build. It plays your own extracted PS4 game files directly, without converting them.
 
 ## Download and play
 
@@ -12,9 +16,9 @@ First get your game files: dump your own copy from your PS4, or extract your own
 
 ### Windows
 
-1. Download `Tsukihime-vX.Y.Z-win-x64.zip` from [Releases](https://github.com/Take00C/Tsukihime-Native-PC-Port/releases) and unzip it into a folder you can write to (not Program Files).
+1. Download the **Tsuki-Enhanced-1.0.3-win-x64.zip** asset from this fork's release and extract the entire ZIP into a writable directory. The source archive is for developers.
 2. Start `TsukihimeLauncher.exe`.
-3. On **Game files**, click **Browse…** and pick your game folder. The Ready check should turn all green.
+3. On **Game files**, click **Browse…** and pick your game folder. The ready check distinguishes missing files from playable variations of the game.
 4. Optional: choose your language, windowed or fullscreen, and create a desktop shortcut.
 5. Press **PLAY**. Next time you can start `Tsukihime.exe` or the shortcut directly.
 
@@ -39,9 +43,8 @@ It has not been tested on a real Mac yet: please [report problems in Issues](htt
 
 ### Updating
 
-- Press **Update to vX.Y.Z** at the bottom of the launcher (Windows, Linux and macOS).
-- **Windows before v0.1.3:** extract the new ZIP over your old folder.
-- **Linux from v0.1.6** (it had no launcher): extract the new archive into a new folder and delete the old one. If you added the old `Tsukihime` to Steam, add the new one again.
+- **Windows Enhanced**. Close the game and launcher, back up your profile, then extract the next Enhanced ZIP into a new directory. Copy the complete portable save folder over before first launch if you use portable mode. A normal profile is shared between installations.
+- **Upstream Linux and macOS**. Follow the update instructions for the corresponding upstream release.
 
 Saves, settings and your game folder are kept: `%APPDATA%\Tsuki` (Windows), `~/.config/Tsuki` (Linux), `~/Library/Application Support/Tsuki` (macOS).
 On Windows and Linux, an existing `save` folder beside the programs enables portable saves; the Saves page copies profiles safely, and relative game paths resolve from the program folder.
@@ -80,7 +83,7 @@ The game files are only read, never changed. The setup guide explains the suppor
 
 ## Status and support
 
-The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.12**. The Linux download is newer and less tested than the Windows one.
+The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.12**. The Windows launcher also shows the fork version **1.0.3**. The Linux download is newer and less tested than the Windows one.
 
 Report problems through Issues with reproduction steps and the relevant log. Include the build information and your operating system, graphics card and driver. See [CONTRIBUTING.md](CONTRIBUTING.md) for details. Do not attach game files, saves, story text or screenshots of the game.
 

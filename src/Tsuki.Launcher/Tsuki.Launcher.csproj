@@ -11,6 +11,9 @@
     <UseWPF>true</UseWPF>
     <!-- WPF's font cache creates cultures by name (CultureInfo("en")); the central invariant-globalization setting would make it throw -->
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- WPF references the desktop pack by its WPF profile. On a clean SDK the Win64 self-contained
+         restore otherwise skips Microsoft.WindowsDesktop.App.Runtime.win-x64 (NETSDK1185). -->
+    <DisableTransitiveFrameworkReferenceDownloads Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(SelfContained)' == 'true'">false</DisableTransitiveFrameworkReferenceDownloads>
     <AssemblyName>TsukihimeLauncher</AssemblyName>
     <RootNamespace>Tsuki.Launcher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -44,6 +47,8 @@
     <!-- Package K23's Arcueid icon (FaceIcon, FaceIconCache) comes through Tsuki.Data since package K28 (src/Tsuki.Data/Icons). -->
     <!-- The release rules' shared part is compiled into Tsuki.Cli and the macOS/Linux launcher only; the Windows launcher never uses it. -->
     <Compile Remove="Core\ReleaseCheck.Shared.cs" />
+    <!-- Manual upgrades only. The Unix launcher links these upstream modules separately. -->
+    <Compile Remove="Core\Update*.cs" />
   </ItemGroup>
   <!-- Package K28: `-p:TsukiPersonalIcon=<game folder>` makes a PERSONAL build whose executable carries the Arcueid icon (never to be shared); see the file. -->
   <Import Project="..\Tsuki.PersonalIcon.targets" />

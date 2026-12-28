@@ -105,10 +105,10 @@ internal static class IconStampSelfTest
         string launcherDll = Path.Combine(app, Path.ChangeExtension(GameLauncher.LauncherFileName, ".dll"));
         AssemblyMarks? marks = File.Exists(launcherDll) ? PeIcons.Marks(launcherDll) : null;
         bool releaseMarks = marks is not null && !marks.IsPersonalBuild && !(marks.InformationalVersion?.Contains("-personal", StringComparison.OrdinalIgnoreCase) ?? false)
-            && !File.Exists(Path.Combine(app, UpdateInstaller.PersonalNote));
+            && !File.Exists(Path.Combine(app, LauncherBuild.PersonalNote));
         if (!personal)
         {
-            Check($"the folder still counts as a release for the updater (TsukihimeLauncher.dll {marks?.InformationalVersion ?? "unreadable"}, no personal mark, no {UpdateInstaller.PersonalNote})", releaseMarks);
+            Check($"the folder still counts as a release for the updater (TsukihimeLauncher.dll {marks?.InformationalVersion ?? "unreadable"}, no personal mark, no {LauncherBuild.PersonalNote})", releaseMarks);
         }
 
         // a second run (the next start) writes nothing

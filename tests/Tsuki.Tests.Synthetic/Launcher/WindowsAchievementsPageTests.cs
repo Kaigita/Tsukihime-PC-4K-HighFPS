@@ -358,7 +358,17 @@ public sealed class WindowsAchievementsPageTests : IDisposable
                          nameof(LauncherTexts.AchievementsSoundLabel), nameof(LauncherTexts.AchievementsSoundDescription),
                      })
             {
-                Assert.True(markup.Contains("{x:Static core:LauncherTexts." + word + "}", StringComparison.Ordinal), $"the {name} page does not show LauncherTexts.{word}");
+                if (name == "Windows")
+                {
+                    Assert.Contains("{DynamicResource Ui." + word + "}", markup, StringComparison.Ordinal);
+                    var resource = UiCatalog.Resources.Single(r => r.Key == word);
+                    Assert.Equal(typeof(LauncherTexts).GetField(word)!.GetRawConstantValue(), resource.English);
+                    Assert.NotEmpty(resource.Chinese);
+                }
+                else
+                {
+                    Assert.Contains("{x:Static core:LauncherTexts." + word + "}", markup, StringComparison.Ordinal);
+                }
             }
         }
 
@@ -413,9 +423,9 @@ public sealed class WindowsAchievementsPageTests : IDisposable
 
         // the header: the page's words, the description from the shared texts
         XElement header = page.Descendants().Single(e => e.Name.LocalName == "PageHeader");
-        Assert.Equal("{x:Static core:LauncherTexts.AchievementsOverline}", Attr(header, "Overline"));
-        Assert.Equal("{x:Static core:LauncherTexts.AchievementsHeading}", Attr(header, "Title"));
-        Assert.Equal("{x:Static core:LauncherTexts.AchievementsDescription}", Attr(header, "Description"));
+        Assert.Equal("{DynamicResource Ui.AchievementsOverline}", Attr(header, "Overline"));
+        Assert.Equal("{DynamicResource Ui.AchievementsHeading}", Attr(header, "Title"));
+        Assert.Equal("{DynamicResource Ui.AchievementsDescription}", Attr(header, "Description"));
         Assert.Equal(LauncherTexts.AchievementsOverline, LauncherTexts.AchievementsTitle.ToUpperInvariant());
 
         // the summary card: the percentage, the count line, the progress bar and the four grades with their emblems
@@ -432,13 +442,13 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         Assert.Equal("{StaticResource Segmented}", Attr(tabs, "Style"));
         Assert.Equal("{Binding AchievementTabs}", Attr(tabs, "ItemsSource"));
         Assert.Equal("{Binding SelectedAchievementTab, Mode=TwoWay}", Attr(tabs, "SelectedItem"));
-        Assert.Equal("Label", Attr(tabs, "DisplayMemberPath"));
+        Assert.Contains(tabs.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == "{local:UiLabel Label}");
 
         // the rows: one collection that is changed in place (the scroll position stays), each row with its picture, name, description, grade and state
         XElement rows = lists.Single(l => Attr(l, "ItemsSource") == "{Binding AchievementRows}");
         Assert.Equal("{StaticResource AchievementRowTemplate}", Attr(rows, "ItemTemplate"));
         XElement template = page.Descendants(Xaml + "DataTemplate").Single(t => (string?)t.Attribute(X + "Key") == "AchievementRowTemplate");
-        foreach (string binding in new[] { "{Binding Name}", "{Binding Detail}", "{Binding GradeLabel}", "{Binding StateLabel}" })
+        foreach (string binding in new[] { "{local:UiLabel Name}", "{local:UiLabel Detail}", "{local:UiLabel GradeLabel}", "{local:UiLabel StateLabel}" })
         {
             Assert.Contains(template.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == binding);
         }
@@ -465,11 +475,11 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         {
             Assert.Equal("{StaticResource Switch}", Attr(box, "Style"));
             Assert.Equal("{Binding " + property + ", Mode=TwoWay}", Attr(box, "IsChecked"));
-            Assert.Equal("{x:Static core:LauncherTexts." + label + "}", Attr(box, "AutomationProperties.Name"));
+            Assert.Equal("{DynamicResource Ui." + label + "}", Attr(box, "AutomationProperties.Name"));
             Assert.Equal(Xaml + "HeaderedContentControl", box.Parent!.Name);
             Assert.Equal("{StaticResource CompactSettingRow}", Attr(box.Parent!, "Style"));
-            Assert.Equal("{x:Static core:LauncherTexts." + label + "}", Attr(box.Parent!, "Header"));
-            Assert.Equal("{x:Static core:LauncherTexts." + description + "}", Attr(box.Parent!, "Tag"));
+            Assert.Equal("{DynamicResource Ui." + label + "}", Attr(box.Parent!, "Header"));
+            Assert.Equal("{DynamicResource Ui." + description + "}", Attr(box.Parent!, "Tag"));
         }
 
         Assert.Same(notice.Parent!.Parent, sound.Parent!.Parent);
@@ -487,10 +497,10 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         Assert.Equal("Bottom", Attr(rowGrid.Elements(Xaml + "Rectangle").Single(), "VerticalAlignment"));
         foreach (string words in new[] { "AchievementsFileNote", "AchievementsDamagedNote", "AchievementsNoGameNote" })
         {
-            Assert.Contains(page.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == "{x:Static core:LauncherTexts." + words + "}");
+            Assert.Contains(page.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == "{DynamicResource Ui." + words + "}");
         }
 
-        Assert.Equal("{x:Static core:LauncherTexts.AchievementsFileNote}", Attr(sound.Parent!.ElementsAfterSelf().First(), "Text"));
+        Assert.Equal("{DynamicResource Ui.AchievementsFileNote}", Attr(sound.Parent!.ElementsAfterSelf().First(), "Text"));
 
         // cards in every state: the summary, the list and the switches are always there
         Assert.Equal(3, page.Descendants(Xaml + "Border").Count(b => Attr(b, "Style") == "{StaticResource Card}"));
@@ -549,8 +559,8 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         // the notice card holds the two switch rows and the record's note, and nothing of the list; the list card holds the tabs, then the rows, and no switch
         XElement notice = parts.Single(p => Part(p) == "notice");
         Assert.Equal(["TrophyNotice", "TrophySound"], notice.Descendants(Xaml + "CheckBox").Select(b => Regex.Match(Attr(b, "IsChecked") ?? "", @"^\{Binding (\w+), ").Groups[1].Value));
-        Assert.Contains(notice.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == "{x:Static core:LauncherTexts.AchievementsFileNote}");
-        Assert.Equal("{x:Static core:LauncherTexts.AchievementsNoticeCaps}", Attr(notice.Descendants().First(e => e.Name.LocalName == "TrackedText"), "Text"));
+        Assert.Contains(notice.Descendants(Xaml + "TextBlock"), t => Attr(t, "Text") == "{DynamicResource Ui.AchievementsFileNote}");
+        Assert.Equal("{DynamicResource Ui.AchievementsNoticeCaps}", Attr(notice.Descendants().First(e => e.Name.LocalName == "TrackedText"), "Text"));
         Assert.Empty(notice.Descendants(Xaml + "ListBox"));
         Assert.Empty(notice.Descendants(Xaml + "ItemsControl"));
         XElement list = parts.Single(p => Part(p) == "list");
@@ -569,7 +579,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         {
             "CheckBox" when Attr(e, "IsChecked") == "{Binding TrophyNotice, Mode=TwoWay}" => "notice switch",
             "CheckBox" when Attr(e, "IsChecked") == "{Binding TrophySound, Mode=TwoWay}" => "sound switch",
-            "Button" when Attr(e, "Content") == "{x:Static core:LauncherTexts.AchievementsOpenGameFiles}" => "Open Game Files",
+            "Button" when Attr(e, "Content") == "{DynamicResource Ui.AchievementsOpenGameFiles}" => "Open Game Files",
             "ListBox" when Attr(e, "ItemsSource") == "{Binding AchievementTabs}" => "tabs",
             _ => e.ToString(),
         }));
@@ -619,7 +629,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         Assert.Contains("Closed += (_, _) => achievementsPoll.Stop();", window, StringComparison.Ordinal);
 
         // the existing refresh (the start, Check again, a chosen folder, the game's end) reads the achievements too
-        int refresh = model.IndexOf("public async Task RefreshAsync()", StringComparison.Ordinal);
+        int refresh = model.IndexOf("private async Task RefreshFolderAsync(GameFolderInfo? inspected)", StringComparison.Ordinal);
         int load = model.IndexOf("await LoadAchievementsAsync();", StringComparison.Ordinal);
         Assert.True(refresh >= 0 && load > refresh && load < model.IndexOf("public string? GameIconPath", StringComparison.Ordinal), "RefreshAsync loads the achievements");
         Assert.Contains("await RefreshAsync();", model[model.IndexOf("private async void OnGameExited", StringComparison.Ordinal)..], StringComparison.Ordinal);
@@ -728,13 +738,13 @@ public sealed class WindowsAchievementsPageTests : IDisposable
             Assert.Skip("runs the WPF launcher's --selftest, which measures the page on the machine's display and fonts; run it on a Windows desktop");
         }
 
-        string? output = UpdateEndToEndTests.LauncherOutput();
+        string? output = WindowsDistributionTests.LauncherOutput();
         if (output is null)
         {
             Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
         }
 
-        string install = UpdateEndToEndTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
+        string install = WindowsDistributionTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
         string report = Path.Combine(_root, "selftest.txt");
         var info = new ProcessStartInfo(Path.Combine(install, GameLauncher.LauncherFileName)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = install };
         foreach (string a in new[] { "--selftest", report, "--data", _paths.DataDirectory })
@@ -861,7 +871,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         // the Earned and the Locked tab (in the window the launcher opens with and in the smallest) have the page scrolled down to the card of the list, so they
         // show the tab bar and that tab's first rows; the All tab's two pictures stay the top of the page as it opens. achievements_pictures.txt says what each
         // picture holds, measured on the page that was drawn
-        string? output = UpdateEndToEndTests.LauncherOutput();
+        string? output = WindowsDistributionTests.LauncherOutput();
         if (output is null)
         {
             Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
@@ -870,7 +880,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         // achievements 1, 2, 5 and 14 earned; no game folder (the port's own names, the same on every machine)
         WriteSample();
         string record = File.ReadAllText(_paths.TrophiesFile);
-        string install = UpdateEndToEndTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
+        string install = WindowsDistributionTests.CopyInstall(output, Path.Combine(_root, "Tsukihime"));
         string pictures = Path.Combine(_root, "render");
         var info = new ProcessStartInfo(Path.Combine(install, GameLauncher.LauncherFileName)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = install };
         foreach (string a in new[] { "--render", pictures, "--data", _paths.DataDirectory, "--page", "achievements" })

@@ -127,7 +127,7 @@ public static class ExeIconStamp
     /// <summary>The suffix of the stamped copy until it is moved in.</summary>
     public const string NewSuffix = ".icon-new";
 
-    /// <summary>The suffix of the program it replaced until that is deleted (differs from the updater's <see cref="UpdateInstaller.OldSuffix"/>).</summary>
+    /// <summary>The suffix of the program it replaced until that is deleted (distinct from the original port's .old files).</summary>
     public const string OldSuffix = ".icon-old";
 
     /// <summary>A program larger than this is not an apphost (a single-file bundle of the port is over 100 MB; the apphost is about 340 KB).</summary>
@@ -207,9 +207,9 @@ public static class ExeIconStamp
         ArgumentNullException.ThrowIfNull(known);
         string app = Path.GetFullPath(appDirectory);
         (string Why, StampReason Reason)? folderProblem = !Directory.Exists(app) ? ("the folder is not there", StampReason.NotThere)
-            : Directory.Exists(new UpdateStaging(app).Root) ? ("an update of this folder is not finished (update-staging), so nothing is changed until it is", StampReason.UpdateUnfinished)
+            : Directory.Exists(Path.Combine(app, "update-staging")) ? ("an update of this folder is not finished (update-staging), so nothing is changed until it is", StampReason.UpdateUnfinished)
             : null;
-        if (folderProblem is null && Programs.Any(p => NeedsStamp(Path.Combine(app, p), wanted)) && UpdateInstaller.ProbeWritable(app) is { } notWritable)
+        if (folderProblem is null && Programs.Any(p => NeedsStamp(Path.Combine(app, p), wanted)) && SaveTools.ProbeWritable(app) is { } notWritable)
         {
             folderProblem = ($"the folder cannot be written by this account ({notWritable})", StampReason.NotWritable);
         }
@@ -591,7 +591,7 @@ public static class ExeIconStamp
     /// </summary>
     private static void Swap(string exe, string copy, string program, Func<bool>? running, Action<string, StampStep>? onStep)
     {
-        string staging = new UpdateStaging(Path.GetDirectoryName(exe)!).Root;
+        string staging = Path.Combine(Path.GetDirectoryName(exe)!, "update-staging");
         string? old = string.Equals(program, GameLauncher.LauncherFileName, StringComparison.OrdinalIgnoreCase) ? FreeOldName(exe) : null;
         lock (SwapGate)
         {

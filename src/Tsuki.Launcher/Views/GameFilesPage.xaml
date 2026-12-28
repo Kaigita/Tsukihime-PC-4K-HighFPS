@@ -14,11 +14,11 @@
   </UserControl.Resources>
   <ScrollViewer Style="{StaticResource PageScroll}">
     <StackPanel Margin="0,0,0,24">
-      <views:PageHeader Overline="GAME FILES" Title="Your copy of the game"
-                        Description="The port reads the PS4 game you own, the extracted CUSA47999 folder. The launcher only looks inside it; nothing in that folder is ever changed."/>
+      <views:PageHeader Overline="{DynamicResource Ui.FilesPage}" Title="{DynamicResource Ui.GameHeading}"
+                        Description="{DynamicResource Ui.GameDescription}"/>
       <Border Style="{StaticResource Card}">
         <StackPanel>
-          <local:TrackedText Text="GAME FOLDER" Style="{StaticResource SmallCaps}"/>
+          <local:TrackedText Text="{DynamicResource Ui.FolderGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -33,7 +33,7 @@
                 <KeyBinding Key="Return" Command="{Binding ApplyFolderCommand}"/>
               </TextBox.InputBindings>
             </TextBox>
-            <TextBlock Text="Path of the CUSA47999 folder" Foreground="#6C7699" FontSize="13" Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+            <TextBlock Text="{DynamicResource Ui.FolderPath}" Foreground="#6C7699" FontSize="13" Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                   <Setter Property="Visibility" Value="Collapsed"/>
@@ -45,8 +45,8 @@
                 </Style>
               </TextBlock.Style>
             </TextBlock>
-            <Button Grid.Column="2" Content="Browse…" Style="{StaticResource AccentButton}" Command="{Binding BrowseCommand}" Height="40" Padding="20,0"/>
-            <Button Grid.Column="4" Content="Open" Style="{StaticResource GhostButton}" Command="{Binding OpenGameFolderCommand}" Height="40" Padding="20,0"/>
+            <Button Grid.Column="2" Content="{DynamicResource Ui.Browse}" Style="{StaticResource AccentButton}" Command="{Binding BrowseCommand}" Height="40" Padding="20,0"/>
+            <Button Grid.Column="4" Content="{DynamicResource Ui.Open}" Style="{StaticResource GhostButton}" Command="{Binding OpenGameFolderCommand}" Height="40" Padding="20,0"/>
           </Grid>
           <TextBlock Text="{Binding FolderMessage}" Margin="2,10,0,0">
             <TextBlock.Style>
@@ -61,21 +61,21 @@
             </TextBlock.Style>
           </TextBlock>
           <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" Visibility="{Binding MaintenanceVisibility}"
-                     Text="Choose the folder that holds eboot.bin and image\, or the folder above it. A base game with its update in a second folder beside it (CUSA47999 and CUSA47999-patch, or CUSA47999-UPDATE) is read as one game: the update's files take precedence. A .pkg must be extracted first. The folder is remembered for the game too (%APPDATA%\Tsuki\game_dir.txt). Press Enter in the box to check a typed path."/>
+                     Text="{DynamicResource Ui.FolderHelp}"/>
         </StackPanel>
       </Border>
 
       <!-- package K20: shortcuts to the game (Tsukihime.exe, which remembers the folder above) and to the launcher -->
       <Border Style="{StaticResource Card}" Margin="0,18,0,0">
         <StackPanel>
-          <local:TrackedText Text="SHORTCUTS" Style="{StaticResource SmallCaps}"/>
+          <local:TrackedText Text="{DynamicResource Ui.Shortcuts}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
           <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Visibility="{Binding MaintenanceVisibility}"
-                     Text="Once the game folder is set, Tsukihime.exe starts the game on its own: it remembers the folder, and your saves stay in %APPDATA%\Tsuki whichever way you start it. A shortcut that already exists is replaced only after you say so."/>
+                     Text="{DynamicResource Ui.ShortcutHelp}"/>
           <WrapPanel Margin="0,14,0,0">
-            <Button Content="Desktop shortcut to the game" Style="{StaticResource AccentButton}" Command="{Binding DesktopShortcutCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
-            <Button Content="Desktop shortcut to the launcher" Style="{StaticResource GhostButton}" Command="{Binding DesktopLauncherShortcutCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
-            <Button Content="Start menu entries" Style="{StaticResource GhostButton}" Command="{Binding StartMenuShortcutsCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
+            <Button Content="{DynamicResource Ui.GameShortcut}" Style="{StaticResource AccentButton}" Command="{Binding DesktopShortcutCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
+            <Button Content="{DynamicResource Ui.LauncherShortcut}" Style="{StaticResource GhostButton}" Command="{Binding DesktopLauncherShortcutCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
+            <Button Content="{DynamicResource Ui.StartMenu}" Style="{StaticResource GhostButton}" Command="{Binding StartMenuShortcutsCommand}" Height="38" Padding="18,0" Margin="0,0,10,8"/>
           </WrapPanel>
         </StackPanel>
       </Border>
@@ -83,8 +83,8 @@
       <Border Style="{StaticResource Card}" Margin="0,18,0,0">
         <StackPanel>
           <Grid>
-            <local:TrackedText Text="VERIFICATION" Style="{StaticResource SmallCaps}"/>
-            <Button Content="Check again" Style="{StaticResource LinkButton}" Command="{Binding RecheckCommand}" HorizontalAlignment="Right"/>
+            <local:TrackedText Text="{DynamicResource Ui.Verification}" Style="{StaticResource SmallCaps}"/>
+            <Button Content="{DynamicResource Ui.Recheck}" Style="{StaticResource LinkButton}" Command="{Binding RecheckCommand}" HorizontalAlignment="Right"/>
           </Grid>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
           <Grid>
@@ -101,19 +101,19 @@
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock Grid.Row="0" Text="Status" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="0" Text="{DynamicResource Ui.Status}" Style="{StaticResource FactLabel}"/>
             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding StatusText}" Style="{StaticResource FactValue}" FontWeight="SemiBold" x:Name="StatusValue" TextWrapping="Wrap"/>
-            <TextBlock Grid.Row="1" Text="Title and version" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="1" Text="{DynamicResource Ui.TitleVersion}" Style="{StaticResource FactLabel}"/>
             <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TitleText}" Style="{StaticResource FactValue}"/>
-            <TextBlock Grid.Row="2" Text="Build" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="2" Text="{DynamicResource Ui.Build}" Style="{StaticResource FactLabel}"/>
             <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BuildDetail}" Style="{StaticResource FactValue}" TextWrapping="Wrap"/>
-            <TextBlock Grid.Row="3" Text="Languages" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="3" Text="{DynamicResource Ui.Languages}" Style="{StaticResource FactLabel}"/>
             <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding LanguagesDetail}" Style="{StaticResource FactValue}"/>
-            <TextBlock Grid.Row="4" Text="Size on disk" Style="{StaticResource FactLabel}"/>
-            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding FolderSize}" Style="{StaticResource FactValue}"/>
-            <TextBlock Grid.Row="5" Text="Build checks" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="4" Text="{DynamicResource Ui.Disk}" Style="{StaticResource FactLabel}"/>
+            <TextBlock Grid.Row="4" Grid.Column="1" Text="{local:UiLabel FolderSize}" Style="{StaticResource FactValue}"/>
+            <TextBlock Grid.Row="5" Text="{DynamicResource Ui.BuildChecks}" Style="{StaticResource FactLabel}"/>
             <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding ChecksText}" Style="{StaticResource FactValue}"/>
-            <TextBlock Grid.Row="6" Text="Contents" Style="{StaticResource FactLabel}" Margin="0"/>
+            <TextBlock Grid.Row="6" Text="{DynamicResource Ui.Contents}" Style="{StaticResource FactLabel}" Margin="0"/>
             <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding ContentsText}" Style="{StaticResource FactValue}" Margin="0"/>
           </Grid>
           <ItemsControl ItemsSource="{Binding Folder.ProblemList}" Margin="0,16,0,0" Focusable="False">

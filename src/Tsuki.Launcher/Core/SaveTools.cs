@@ -91,8 +91,8 @@ public static class SaveTools
         try
         {
             Directory.CreateDirectory(directory);
-            string probe = System.IO.Path.Combine(directory, ".write_test");
-            using (new FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            string probe = System.IO.Path.Combine(directory, ".write_test-" + Guid.NewGuid().ToString("N"));
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
             {
             }
 

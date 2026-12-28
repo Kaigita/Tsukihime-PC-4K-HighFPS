@@ -69,7 +69,7 @@ public sealed class ExeIconStampTests : IDisposable
     /// </summary>
     private string Install(string name = "Tsukihime", bool runnable = false)
     {
-        string? output = UpdateEndToEndTests.LauncherOutput();
+        string? output = WindowsDistributionTests.LauncherOutput();
         if (output is null)
         {
             Assert.Skip("the launcher's build output is not beside the tests (build src/Tsuki.slnx)");
@@ -79,7 +79,7 @@ public sealed class ExeIconStampTests : IDisposable
         if (runnable)
         {
             // the update's copy leaves out SDL3 (managed binding and native library), which the game's exit path (SDL_Quit) needs even after --help
-            UpdateEndToEndTests.CopyInstall(output, to);
+            WindowsDistributionTests.CopyInstall(output, to);
             foreach (string sdl in Directory.GetFiles(output, "SDL3*.dll"))
             {
                 File.Copy(sdl, Path.Combine(to, Path.GetFileName(sdl)), overwrite: true);
@@ -740,7 +740,7 @@ public sealed class ExeIconStampTests : IDisposable
         // later builds (the SDK copies it only when it is newer), which then fails these very tests
         string app = Install();
         Assert.False(ExeIconStamp.IsSelfContained(app));
-        string? output = UpdateEndToEndTests.LauncherOutput();
+        string? output = WindowsDistributionTests.LauncherOutput();
         Assert.False(output is not null && ExeIconStamp.IsSelfContained(output), "the build output beside the tests is framework-dependent");
         File.WriteAllBytes(Path.Combine(app, "hostfxr.dll"), []);
         Assert.True(ExeIconStamp.IsSelfContained(app));
