@@ -1,14 +1,51 @@
-# Tsukihime PC port · Enhanced 1.0.9 for Windows x64
+# Tsukihime PC Enhanced 1.0.9
+
+基于 [Take00C/Tsukihime-Native-PC-Port](https://github.com/Take00C/Tsukihime-Native-PC-Port) v0.1.12 的非官方 Windows 增强版。
+
+## 主要特性
+
+- **4K 渲染**：内部渲染分辨率提升至 3840×2160，不使用 AI 重绘原始素材。
+- **高帧率**：最高 240 FPS，支持自动匹配显示器刷新率或手动限帧。作用于支持的动态场景、转场及菜单动画；游戏逻辑保持 60 Hz，预录影片保持原帧率。
+- **文字优化**：改进原版字库的边缘采样、抗锯齿与细笔画显示，保留注音、描边及文字特效。
+- **无边框全屏**：跟随桌面分辨率，方便切换窗口。
+- **性能优化**：改进纹理加载、缓存管理、静态画面复用及帧时间控制。
+- **双语启动器**：支持简体中文与英文，自动跟随系统语言。
+
+> 4K 渲染与高帧率默认开启，可在启动器首页单独关闭。
+
+## 问题修复
+
+- 修复字幕重叠、描边异常
+- 修复设置界面闪烁
+- 修复启动器闪退
+
+## 安装与使用
+
+1. 下载 `Tsuki-Enhanced-1.0.9-win-x64.zip`（普通玩家选择此包，已包含运行环境）。
+2. 完整解压后运行 `TsukihimeLauncher.exe`。
+3. 在「游戏文件」中选择已解包的 PS4 游戏数据目录即可开始游戏。
+
+### 系统要求
+
+- Windows 10 / 11 x64
+- 支持 OpenGL 3.3 的显卡及驱动
+- 自备已解包的 PS4 游戏数据
+
+**注意**：本项目不包含游戏本体、翻译补丁或个人存档。升级前建议备份存档。
+
+## 致谢
+
+感谢 [Take00C](https://github.com/Take00C) 及原项目贡献者提供的原生 PC 移植引擎。
+
+---
+
+# Tsukihime PC port
 
 <p align="center"><img width="520" alt="Tsukihime logo" src="assets/branding/tsukihime-logo.png" /></p>
 
-The **[setup guide](docs/SETUP_GUIDE.md)** covers everything in detail. Windows downloads include it as `SETUP_GUIDE.txt`, also on the launcher's Help & about page.
-
-**Windows 增强版** · 下载此分支发布页的 **Tsuki-Enhanced-1.0.9-win-x64.zip**，完整解压后运行 **TsukihimeLauncher.exe**。请自行提供 PS4 游戏文件。启动器右上角可以切换中文与英文。两个增强选项首次运行均开启，帧率默认为自动。详见[中英文说明](docs/ENHANCED.md)。
-
-**Windows Enhanced** · This fork is based on [upstream v0.1.12](https://github.com/Take00C/Tsukihime-Native-PC-Port/tree/v0.1.12). Its Windows ZIP includes both programs and the runtime. The launcher has no online updater. See the [enhanced edition guide](docs/ENHANCED.md) for display behavior, manual upgrades and source builds. Linux and macOS instructions below describe the upstream ports.
-
 A native Windows and Linux port of *TSUKIHIME -A piece of blue glass moon-*, with an experimental macOS build. It plays your own extracted PS4 game files directly, without converting them.
+
+The **[setup guide](docs/SETUP_GUIDE.md)** covers everything in detail. Windows downloads include it as `SETUP_GUIDE.txt`, also on the launcher's Help & about page.
 
 ## Download and play
 
@@ -16,9 +53,9 @@ First get your game files: dump your own copy from your PS4, or extract your own
 
 ### Windows
 
-1. Download the **Tsuki-Enhanced-1.0.9-win-x64.zip** asset from this fork's release and extract the entire ZIP into a writable directory. The source archive is for developers.
+1. Download `Tsukihime-vX.Y.Z-win-x64.zip` from [Releases](https://github.com/Take00C/Tsukihime-Native-PC-Port/releases) and unzip it into a folder you can write to (not Program Files).
 2. Start `TsukihimeLauncher.exe`.
-3. On **Game files**, click **Browse…** and pick your game folder. The ready check distinguishes missing files from playable variations of the game.
+3. On **Game files**, click **Browse…** and pick your game folder. The Ready check should turn all green.
 4. Optional: choose your language, windowed or fullscreen, and create a desktop shortcut.
 5. Press **PLAY**. Next time you can start `Tsukihime.exe` or the shortcut directly.
 
@@ -43,8 +80,9 @@ It has not been tested on a real Mac yet: please [report problems in Issues](htt
 
 ### Updating
 
-- **Windows Enhanced**. Close the game and launcher, back up your profile, then extract the next Enhanced ZIP into a new directory. Copy the complete portable save folder over before first launch if you use portable mode. A normal profile is shared between installations.
-- **Upstream Linux and macOS**. Follow the update instructions for the corresponding upstream release.
+- Press **Update to vX.Y.Z** at the bottom of the launcher (Windows, Linux and macOS).
+- **Windows before v0.1.3:** extract the new ZIP over your old folder.
+- **Linux from v0.1.6** (it had no launcher): extract the new archive into a new folder and delete the old one. If you added the old `Tsukihime` to Steam, add the new one again.
 
 Saves, settings and your game folder are kept: `%APPDATA%\Tsuki` (Windows), `~/.config/Tsuki` (Linux), `~/Library/Application Support/Tsuki` (macOS).
 On Windows and Linux, an existing `save` folder beside the programs enables portable saves; the Saves page copies profiles safely, and relative game paths resolve from the program folder.
@@ -62,7 +100,6 @@ The game files are only read, never changed. The setup guide explains the suppor
 ## Features
 
 - Japanese, English, Simplified Chinese and Traditional Chinese, according to the languages in your files.
-- Original voices, music, sound effects and movies.
 - 140 save slots with thumbnails, quick save/load, backlog voice replay and rewind.
 - Auto and skip modes, flowchart, gallery and PS4 or shadPS4 save import.
 - The PS4's 30 trophies as achievements, with a launcher page and optional notifications in the game.
@@ -83,9 +120,9 @@ The game files are only read, never changed. The setup guide explains the suppor
 
 ## Status and support
 
-The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.12**. The Windows launcher also shows the fork version **1.0.9**. The Linux download is newer and less tested than the Windows one.
+The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.13**. The Linux download is newer and less tested than the Windows one.
 
-Report problems through Issues with reproduction steps and the relevant log. Include the build information and your operating system, graphics card and driver. See [CONTRIBUTING.md](CONTRIBUTING.md) for details. Do not attach game files, saves, story text or screenshots of the game.
+Report problems through Issues with reproduction steps and the relevant log. Include the build information and your operating system, graphics card and driver. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Credits and licence
 
