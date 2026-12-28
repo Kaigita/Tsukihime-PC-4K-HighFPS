@@ -21,7 +21,7 @@
 
 ## 安装与使用
 
-1. 下载 `Tsuki-Enhanced-1.0.9-win-x64.zip`（普通玩家选择此包，已包含运行环境）。
+1. 下载 [Tsuki-Enhanced-1.0.9-win-x64.zip](https://github.com/Kaigita/Tsukihime-PC-4K-HighFPS/releases/download/enhanced-v1.0.9/Tsuki-Enhanced-1.0.9-win-x64.zip)（普通玩家选择此包，已包含运行环境）。
 2. 完整解压后运行 `TsukihimeLauncher.exe`。
 3. 在「游戏文件」中选择已解包的 PS4 游戏数据目录即可开始游戏。
 
