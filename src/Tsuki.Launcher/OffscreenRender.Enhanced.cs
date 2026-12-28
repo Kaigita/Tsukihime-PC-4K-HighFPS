@@ -47,7 +47,8 @@ internal static partial class OffscreenRender
             {
                 reveals++;
             }
-            if (model.CanPlay && model.CanStartLocal)
+            // A concurrent game locks the controls even though the folder is valid.
+            if (model.CanPlay && model.ReadyRows.Count > 0)
             {
                 ready.TrySetResult();
             }
@@ -72,13 +73,33 @@ internal static partial class OffscreenRender
         check("switching language during the initial scan keeps the banner and status pending",
             Pending() && model.ReadyRows.Count == 0 && model.ReadySummary.Length == 0 && !shell.PlayButton.IsEnabled);
         model.SwitchLanguage();
-        scan.Set();
-        if (game is not null)
+        if (game is null)
         {
-            await Task.WhenAny(ready.Task, startup).WaitAsync(TimeSpan.FromSeconds(20));
-            await LayoutAsync(shell, Width, WindowHeight);
-            check("startup banner cannot block Play or graphics controls while decoding",
-                !startup.IsCompleted && ready.Task.IsCompleted && shell.PlayButton.IsEnabled && model.CanEditGraphics && Pending());
+            scan.Set();
+        }
+        else
+        {
+            var watch = new GameWatch();
+            (bool Running, bool Mixed) observed;
+            try
+            {
+                scan.Set();
+                await Task.WhenAny(ready.Task, startup).WaitAsync(TimeSpan.FromSeconds(20));
+                await LayoutAsync(shell, Width, WindowHeight);
+            }
+            finally
+            {
+                observed = watch.Stop();
+            }
+
+            check("startup banner does not delay the folder check while decoding",
+                !startup.IsCompleted && ready.Task.IsCompleted && model.CanPlay && Pending());
+            bool locked = model.PlayLabel == "RUNNING";
+            check("startup banner respects the game process seen during the check",
+                observed.Mixed || locked == observed.Running);
+            check(locked ? "startup banner keeps Play and graphics locked for a running game"
+                : "startup banner leaves Play and graphics available while decoding",
+                model.CanStartLocal == !locked && shell.PlayButton.IsEnabled == !locked && model.CanEditGraphics == !locked);
         }
         decode.Set();
         await startup;
@@ -272,7 +293,8 @@ internal static partial class OffscreenRender
             if (!model.CanEditGraphics)
             {
                 check("a running game locks the enhancement controls",
-                    GameLauncher.IsGameRunning() && !cap.IsEnabled && !play.Enhance4KSwitch.IsEnabled && !play.HighFrameRateSwitch.IsEnabled);
+                    model.PlayLabel == "RUNNING" && !model.CanStartLocal && !shell.PlayButton.IsEnabled
+                    && !cap.IsEnabled && !play.Enhance4KSwitch.IsEnabled && !play.HighFrameRateSwitch.IsEnabled);
                 return;
             }
 
