@@ -11,7 +11,7 @@
         <StackPanel>
           <local:TrackedText Text="{DynamicResource Ui.GameLanguageGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
-          <ListBox Style="{StaticResource TileList}" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}">
+          <views:SettingsListBox Style="{StaticResource TileList}" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay, UpdateSourceTrigger=Explicit}">
             <ListBoxItem Visibility="{Binding JaVisibility}">
               <StackPanel>
                 <TextBlock Text="&#x65E5;&#x672C;&#x8A9E;" FontFamily="Yu Mincho, Yu Gothic UI" FontSize="24"/>
@@ -36,7 +36,7 @@
                 <TextBlock Text="{DynamicResource Ui.Traditional}" Style="{StaticResource Muted}" Margin="0,5,0,0"/>
               </StackPanel>
             </ListBoxItem>
-          </ListBox>
+          </views:SettingsListBox>
           <TextBlock Style="{StaticResource Muted}" Margin="2,14,0,0" Visibility="{Binding MaintenanceVisibility}"
                      Text="{DynamicResource Ui.LanguageHint}"/>
         </StackPanel>

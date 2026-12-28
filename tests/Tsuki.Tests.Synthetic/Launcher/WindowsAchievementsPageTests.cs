@@ -651,9 +651,13 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         Assert.DoesNotContain("AppSettings.Load(", follow, StringComparison.Ordinal);
         Assert.DoesNotContain("LauncherProfile.Read(", follow, StringComparison.Ordinal);
         Assert.DoesNotContain("ProbeWritable", follow, StringComparison.Ordinal);
+        Assert.Contains("PublishProfile(before);", follow, StringComparison.Ordinal);
+        string publish = WindowsLauncherBoxTests.Body(model, "private void PublishProfile(");
+        Assert.DoesNotContain("LauncherProfile.Read(", publish, StringComparison.Ordinal);
+        Assert.DoesNotContain("ProbeWritable", publish, StringComparison.Ordinal);
         foreach (string shown in new[] { "nameof(TrophyNotice)", "nameof(TrophySound)", "nameof(LanguageIndex)", "nameof(Fullscreen)", "nameof(StatusLine)", "nameof(Saves)", "nameof(SaveText)", "nameof(ReadyRows)" })
         {
-            Assert.Contains(shown, follow, StringComparison.Ordinal);
+            Assert.Contains(shown, publish, StringComparison.Ordinal);
         }
 
         // every reading of the whole profile tells the watch (so the launcher's own writes are not read back as the game's), and nothing else sets the profile

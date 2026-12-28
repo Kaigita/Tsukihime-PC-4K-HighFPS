@@ -128,6 +128,11 @@ public sealed partial class LauncherModel
 
     private void WriteGraphics(Func<AppSettingsData, AppSettingsData> change)
     {
+        if (_publishingProfile)
+        {
+            return;
+        }
+
         RefreshGameState();
         if (!CanEditGraphics)
         {
@@ -139,8 +144,9 @@ public sealed partial class LauncherModel
             EnsureDataDirectory();
             if (AppSettings.SaveGraphics(_paths.SettingsFile, change))
             {
+                LauncherProfile before = _profile;
                 ReadProfile();
-                RefreshGraphics();
+                PublishProfile(before);
                 return;
             }
         }

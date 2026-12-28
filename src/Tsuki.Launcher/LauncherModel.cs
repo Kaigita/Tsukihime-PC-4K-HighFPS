@@ -93,6 +93,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     private IReadOnlyList<string> _graphics = [];
     private IReadOnlyList<ReadyRow> _readyRows = [];
     private IReadOnlyList<MonitorEntry> _monitors = [];
+    private (int Width, int Height)? _presetArea;
+    private IReadOnlyList<WindowSizeChoice> _windowSizes = WindowSizeChoice.All;
+    private bool _publishingProfile;
     private LauncherPage _page;
     private string _toast = string.Empty;
     private int _toastShown;
@@ -224,7 +227,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         private set
         {
             _folder = value;
-            Raise(null);
+            PublishProfile();
         }
     }
 
@@ -341,8 +344,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.4"
-        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.4" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.5"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.5" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -393,7 +396,26 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     }
 
     /// <summary>The window size presets the Display page offers: the ones that fit the work area of the chosen monitor (every preset while no monitor is known); package K19.</summary>
-    public IReadOnlyList<WindowSizeChoice> WindowSizes => SelectedMonitor is { } m ? WindowSizeChoice.For(m.WorkArea) : WindowSizeChoice.All;
+    public IReadOnlyList<WindowSizeChoice> WindowSizes
+    {
+        get
+        {
+            // WPF resets the Selector when ItemsSource changes by reference. Its two-way
+            // SelectedItem binding can otherwise write back while the original click is still on the stack.
+            var area = SelectedMonitor?.WorkArea;
+            if (area != _presetArea)
+            {
+                _presetArea = area;
+                var presets = area is { } size ? WindowSizeChoice.For(size) : WindowSizeChoice.All;
+                if (!_windowSizes.SequenceEqual(presets))
+                {
+                    _windowSizes = presets;
+                }
+            }
+
+            return _windowSizes;
+        }
+    }
 
     /// <summary>The preset in use, or null for a size that is none of the offered ones (a size the player dragged the window to, or one too big for the monitor, which the game clamps).</summary>
     public WindowSizeChoice? SelectedWindowSize
@@ -412,7 +434,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>"The game opens as a 1600 × 900 window on Display 1." (the size the game will use, after its clamp to the monitor).</summary>
+    /// <summary>The effective windowed size. A borderless desktop window ignores this preset until the player leaves fullscreen.</summary>
     public string WindowSizeNote
     {
         get
@@ -422,18 +444,22 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             (int rw, int rh) = _profile.WindowSize;
             if (Chinese)
             {
-                string monitor = m is null ? string.Empty : $"显示器 {m.Index} 的";
-                string fit = (w, h) != (rw, rh) ? $"（{rw} × {rh} 超出可用区域）" : string.Empty;
-                return $"窗口尺寸为 {w} × {h}{fit}，最大占{monitor}可用区域的 90%。游戏会记住手动调整后的尺寸。";
+                string fit = (w, h) != (rw, rh) ? $"（{rw} × {rh} 超出可用区域的 90%）" : string.Empty;
+                return Fullscreen ? $"全屏跟随桌面分辨率。切回窗口后为 {w} × {h}{fit}。" : $"窗口为 {w} × {h}{fit}，手动调整后会记住新尺寸。";
             }
 
-            string clamp = (w, h) != (rw, rh) ? $" (settings.ini asks for {rw} × {rh}, which does not fit)" : string.Empty;
-            return $"The game opens as a {w} × {h} window{(m is null ? string.Empty : $" on Display {m.Index}")}{clamp}. It stays inside the monitor's work area, at most 90 % of it, and remembers a size you drag it to.";
+            string clamp = (w, h) != (rw, rh) ? $" ({rw} × {rh} exceeds 90% of the work area)" : string.Empty;
+            return Fullscreen
+                ? $"Fullscreen follows the desktop resolution. Windowed mode uses {w} × {h}{clamp}."
+                : $"The window opens at {w} × {h}{clamp}. The game remembers manual resizing.";
         }
     }
 
     /// <summary>The attached monitors.</summary>
     public IReadOnlyList<MonitorEntry> Monitors => _monitors;
+
+    /// <summary>The offscreen checks can supply different desktop layouts without changing Windows settings.</summary>
+    internal Func<IReadOnlyList<MonitorEntry>> MonitorSource { get; init; } = SystemInfo.Monitors;
 
     /// <summary>The monitor to open on (the primary one when the file names none that is attached).</summary>
     public MonitorEntry? SelectedMonitor
@@ -628,7 +654,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         (GameFolderInfo folder, IReadOnlyList<string> graphics, IReadOnlyList<MonitorEntry> monitors, string? shad) = await Task.Run(() =>
         {
             GameFolderInfo info = inspected ?? GameFolderCheck.Inspect(remembered);
-            return (info, SystemInfo.VideoAdapters(), SystemInfo.Monitors(), SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
+            return (info, SystemInfo.VideoAdapters(), MonitorSource(), SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
         });
         if (request != _refreshRequest)
         {
@@ -636,7 +662,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
 
         _graphics = graphics;
-        _monitors = monitors;
+        if (!_monitors.SequenceEqual(monitors))
+        {
+            _monitors = monitors;
+        }
         RefreshGraphics();
         _shadImage = shad;
         _appExe = GameLauncher.FindApp(appDir);
@@ -774,32 +803,45 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         return true;
     }
 
-    private void UpdateSettings(Func<AppSettingsData, AppSettingsData> change)
+    private void UpdateSettings(Func<AppSettingsData, AppSettingsData> change, [CallerMemberName] string property = "")
     {
-        if (ProfileChangeRefused())
+        // Ignore binding feedback. An explicit choice still differs from an absent setting.
+        if (_publishingProfile || change(_profile.Settings) == _profile.Settings)
         {
             return;
         }
 
+        if (ProfileChangeRefused() || !TryUpdateSettings(change))
+        {
+            // The binding ignores a synchronous reset inside its own setter. Let it finish,
+            // then read the last good value instead of loading defaults from a locked file.
+            _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Raise(property),
+                System.Windows.Threading.DispatcherPriority.DataBind);
+            return;
+        }
+
+        LauncherProfile before = _profile;
+        ReadProfile();
+        PublishProfile(before);
+    }
+
+    private bool TryUpdateSettings(Func<AppSettingsData, AppSettingsData> change)
+    {
         try
         {
             EnsureDataDirectory();
-            if (!AppSettings.Update(_paths.SettingsFile, change))
+            if (AppSettings.Update(_paths.SettingsFile, change))
             {
-                ShowToast("Could not save settings.ini.");
+                return true;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             _log.Write(e.Message);
-            ShowToast("Could not save settings.ini.");
         }
 
-        // read after the launcher's own write: the poll does not read it back as a change made by the game
-        ReadProfile();
-        RefreshGraphics();
-        RebuildDerived();
-        Raise(null);
+        ShowToast(Chinese ? "无法保存 settings.ini，已保留原设置。" : "Could not save settings.ini. The previous setting was kept.");
+        return false;
     }
 
     /// <summary>
@@ -847,39 +889,111 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
             LauncherProfile before = _profile;
             _profile = profile;
-
-            // the properties that show what changed, one by one (not Raise(null): the poll runs every two seconds, and the rest of the pages, the path box being
-            // typed in and the lists among them, stays as it is). The language and the window mode come from both files.
-            List<string> shown = [nameof(LanguageIndex), nameof(Fullscreen), nameof(StatusLine)];
-            if (profile.Settings != before.Settings)
-            {
-                RefreshGraphics();
-                shown.AddRange([
-                    nameof(TrophyNotice), nameof(TrophySound), nameof(VSync), nameof(PromptsIndex), nameof(SelectedWindowSize), nameof(WindowSizeNote), nameof(SelectedMonitor),
-                    nameof(ShowArcueidOnPrograms),
-                ]);
-                if (profile.Settings.Monitor != before.Settings.Monitor)
-                {
-                    shown.Add(nameof(WindowSizes));
-                }
-            }
-
-            if (profile.Saves != before.Saves)
-            {
-                RebuildDerived();
-                shown.AddRange([nameof(Saves), nameof(SaveText), nameof(ReadyRows), nameof(ReadySummary), nameof(ReadyAllGood)]);
-            }
-
-            foreach (string name in shown)
-            {
-                Raise(name);
-            }
-
+            PublishProfile(before);
             return true;
         }
         finally
         {
             _profileFollowing = false;
+        }
+    }
+
+    // A user edit and a change made by the game must update the same controls in the same order.
+    // Only a full scan or save import needs a global notification. Never hold this flag across an await.
+    private void PublishProfile(LauncherProfile? before = null)
+    {
+        bool wasPublishing = _publishingProfile;
+        _publishingProfile = true;
+        try
+        {
+            if (before is null)
+            {
+                Raise(null);
+                return;
+            }
+
+            var old = before.Settings;
+            var now = _profile.Settings;
+            bool monitor = old.Monitor != now.Monitor;
+            bool size = before.WindowSize != _profile.WindowSize;
+            bool language = before.Language != _profile.Language;
+            bool fullscreen = before.Fullscreen != _profile.Fullscreen;
+            if (monitor)
+            {
+                Raise(nameof(SelectedMonitor));
+                // Rebind the available choices before restoring the requested size, which
+                // may now fit again even if it was absent on the previous monitor.
+                Raise(nameof(WindowSizes));
+            }
+
+            if (size || monitor)
+            {
+                Raise(nameof(SelectedWindowSize));
+            }
+
+            if (size || monitor || fullscreen)
+            {
+                Raise(nameof(WindowSizeNote));
+            }
+
+            if (language)
+            {
+                Raise(nameof(LanguageIndex));
+            }
+
+            if (fullscreen)
+            {
+                Raise(nameof(Fullscreen));
+            }
+
+            if (before.VSync != _profile.VSync)
+            {
+                Raise(nameof(VSync));
+            }
+
+            if (old.Prompts != now.Prompts)
+            {
+                Raise(nameof(PromptsIndex));
+            }
+
+            if (old.TrophyNotice != now.TrophyNotice)
+            {
+                Raise(nameof(TrophyNotice));
+            }
+
+            if (old.TrophySound != now.TrophySound)
+            {
+                Raise(nameof(TrophySound));
+            }
+
+            if (old.ArcueidIcon != now.ArcueidIcon)
+            {
+                Raise(nameof(ShowArcueidOnPrograms));
+            }
+
+            if (language || fullscreen || monitor || size || old.Prompts != now.Prompts)
+            {
+                Raise(nameof(StatusLine));
+            }
+
+            if (monitor || old.Enhance4K != now.Enhance4K || old.HighFrameRate != now.HighFrameRate || old.FrameLimit != now.FrameLimit)
+            {
+                RefreshGraphics();
+            }
+
+            if (_profile.Saves != before.Saves)
+            {
+                RebuildDerived();
+                Raise(nameof(Saves));
+                Raise(nameof(SaveText));
+                Raise(nameof(ReadyRows));
+                Raise(nameof(ReadySummary));
+                Raise(nameof(ReadyAllGood));
+            }
+        }
+        finally
+        {
+            _publishingProfile = wasPublishing;
         }
     }
 
@@ -1163,7 +1277,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         ReadProfile();
         RebuildDerived();
         ReloadBackups();
-        Raise(null);
+        PublishProfile();
     }
 
     // -- shortcuts (package K20) --------------------------------------------------------------------------------------

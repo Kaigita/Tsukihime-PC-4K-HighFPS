@@ -1,10 +1,10 @@
-# Tsukihime PC port · Enhanced 1.0.4 for Windows x64
+# Tsukihime PC port · Enhanced 1.0.5 for Windows x64
 
 <p align="center"><img width="520" alt="Tsukihime logo" src="assets/branding/tsukihime-logo.png" /></p>
 
 The **[setup guide](docs/SETUP_GUIDE.md)** covers everything in detail. Windows downloads include it as `SETUP_GUIDE.txt`, also on the launcher's Help & about page.
 
-**Windows 增强版** · 下载此分支发布页的 **Tsuki-Enhanced-1.0.4-win-x64.zip**，完整解压后运行 **TsukihimeLauncher.exe**。请自行提供 PS4 游戏文件。启动器右上角可以切换中文与英文。两个增强选项首次运行均开启，帧率默认为自动。详见[中英文说明](docs/ENHANCED.md)。
+**Windows 增强版** · 下载此分支发布页的 **Tsuki-Enhanced-1.0.5-win-x64.zip**，完整解压后运行 **TsukihimeLauncher.exe**。请自行提供 PS4 游戏文件。启动器右上角可以切换中文与英文。两个增强选项首次运行均开启，帧率默认为自动。详见[中英文说明](docs/ENHANCED.md)。
 
 **Windows Enhanced** · This fork is based on [upstream v0.1.12](https://github.com/Take00C/Tsukihime-Native-PC-Port/tree/v0.1.12). Its Windows ZIP includes both programs and the runtime. The launcher has no online updater. See the [enhanced edition guide](docs/ENHANCED.md) for display behavior, manual upgrades and source builds. Linux and macOS instructions below describe the upstream ports.
 
@@ -16,7 +16,7 @@ First get your game files: dump your own copy from your PS4, or extract your own
 
 ### Windows
 
-1. Download the **Tsuki-Enhanced-1.0.4-win-x64.zip** asset from this fork's release and extract the entire ZIP into a writable directory. The source archive is for developers.
+1. Download the **Tsuki-Enhanced-1.0.5-win-x64.zip** asset from this fork's release and extract the entire ZIP into a writable directory. The source archive is for developers.
 2. Start `TsukihimeLauncher.exe`.
 3. On **Game files**, click **Browse…** and pick your game folder. The ready check distinguishes missing files from playable variations of the game.
 4. Optional: choose your language, windowed or fullscreen, and create a desktop shortcut.
@@ -83,7 +83,7 @@ The game files are only read, never changed. The setup guide explains the suppor
 
 ## Status and support
 
-The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.12**. The Windows launcher also shows the fork version **1.0.4**. The Linux download is newer and less tested than the Windows one.
+The port was developed against **CUSA47999, update 1.01**. Other builds are checked at startup and may be refused if required tables or files cannot be found. Only languages present in your game files are offered. Current source version is **0.1.12**. The Windows launcher also shows the fork version **1.0.5**. The Linux download is newer and less tested than the Windows one.
 
 Report problems through Issues with reproduction steps and the relevant log. Include the build information and your operating system, graphics card and driver. See [CONTRIBUTING.md](CONTRIBUTING.md) for details. Do not attach game files, saves, story text or screenshots of the game.
 

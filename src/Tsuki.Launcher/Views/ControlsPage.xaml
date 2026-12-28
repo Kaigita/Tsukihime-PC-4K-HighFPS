@@ -11,12 +11,12 @@
         <StackPanel>
           <local:TrackedText Text="{DynamicResource Ui.PromptsGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
-          <ListBox Style="{StaticResource Segmented}" SelectedIndex="{Binding PromptsIndex, Mode=TwoWay}" HorizontalAlignment="Left" Width="520">
+          <views:SettingsListBox Style="{StaticResource Segmented}" SelectedIndex="{Binding PromptsIndex, Mode=TwoWay, UpdateSourceTrigger=Explicit}" HorizontalAlignment="Left" Width="520">
             <ListBoxItem Content="{DynamicResource Ui.Auto}"/>
             <ListBoxItem Content="{DynamicResource Ui.Keyboard}"/>
             <ListBoxItem Content="PlayStation"/>
             <ListBoxItem Content="Xbox"/>
-          </ListBox>
+          </views:SettingsListBox>
           <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" MaxWidth="640" Visibility="{Binding MaintenanceVisibility}"
                      Text="{DynamicResource Ui.PromptsHelp}"/>
         </StackPanel>

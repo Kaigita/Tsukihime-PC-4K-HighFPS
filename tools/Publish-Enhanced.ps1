@@ -110,7 +110,7 @@ Test-DependencyFiles $inputDir
 $deps = Join-Path $target 'dependencies'
 $publish = Join-Path $target 'player'
 $verify = Join-Path $target 'verified'
-$zip = Join-Path $target 'Tsuki-Enhanced-1.0.4-win-x64.zip'
+$zip = Join-Path $target 'Tsuki-Enhanced-1.0.5-win-x64.zip'
 $previousGameDir = $env:TSUKI_GAME_DIR
 Push-Location -LiteralPath $root
 try {

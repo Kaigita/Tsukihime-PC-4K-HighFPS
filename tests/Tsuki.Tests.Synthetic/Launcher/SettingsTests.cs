@@ -685,6 +685,20 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void PresetsKeepTheSameInstancesAcrossWorkAreasAndFollowTheGameLimits()
+    {
+        foreach ((int width, int height) in new[] { (1280, 720), (1423, 800), (1920, 1040), (2560, 1392), (3840, 2100) })
+        {
+            var choices = WindowSizeChoice.For((width, height));
+            Assert.Equal(Tsuki.Platform.WindowFit.PresetsFor(width, height), choices.Select(p => (p.Width, p.Height)));
+            foreach (var choice in choices)
+            {
+                Assert.Same(WindowSizeChoice.All.Single(p => p.Width == choice.Width && p.Height == choice.Height), choice);
+            }
+        }
+    }
+
+    [Fact]
     public void TheLauncherOffersOnlyThePresetsThatFitTheMonitor()
     {
         Assert.Equal(["1280 × 720", "1600 × 900", "1920 × 1080"], WindowSizeChoice.For((2560, 1392)).Select(c => c.Label));

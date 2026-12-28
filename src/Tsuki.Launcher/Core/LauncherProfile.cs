@@ -17,7 +17,7 @@ public sealed record WindowSizeChoice(int Width, int Height)
 
     /// <summary>The presets that fit a work area, smallest first.</summary>
     public static IReadOnlyList<WindowSizeChoice> For((int Width, int Height) workArea) =>
-        [.. WindowFit.PresetsFor(workArea.Width, workArea.Height).Select(p => new WindowSizeChoice(p.Width, p.Height))];
+        [.. All.Where(p => WindowFit.Fits(p.Width, p.Height, workArea.Width, workArea.Height))];
 
     /// <summary>Every preset (no monitor known).</summary>
     public static IReadOnlyList<WindowSizeChoice> All { get; } = [.. WindowFit.Presets.Select(p => new WindowSizeChoice(p.Width, p.Height))];

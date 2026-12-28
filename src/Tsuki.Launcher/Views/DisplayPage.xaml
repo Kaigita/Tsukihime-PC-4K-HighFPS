@@ -24,7 +24,9 @@
         <StackPanel>
           <local:TrackedText Text="{DynamicResource Ui.WindowSizeGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
-          <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding WindowSizes}" SelectedItem="{Binding SelectedWindowSize, Mode=TwoWay}" DisplayMemberPath="Label" HorizontalAlignment="Left" Width="520" AutomationProperties.Name="{DynamicResource Ui.WindowSize}"/>
+          <views:SettingsListBox Style="{StaticResource Segmented}" ItemsSource="{Binding WindowSizes}"
+                   SelectedItem="{Binding SelectedWindowSize, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
+                   DisplayMemberPath="Label" HorizontalAlignment="Left" Width="520" AutomationProperties.Name="{DynamicResource Ui.WindowSize}"/>
           <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" TextWrapping="Wrap" Text="{Binding WindowSizeNote}"/>
           <TextBlock Style="{StaticResource Muted}" Margin="2,6,0,0" TextWrapping="Wrap" Visibility="{Binding MaintenanceVisibility}"
                      Text="{DynamicResource Ui.SizeHint}"/>
@@ -35,7 +37,8 @@
         <StackPanel>
           <local:TrackedText Text="{DynamicResource Ui.MonitorGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,14"/>
-          <ListBox ItemsSource="{Binding Monitors}" SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}" Style="{StaticResource MonitorList}" AutomationProperties.Name="{DynamicResource Ui.Monitor}"/>
+          <views:SettingsListBox ItemsSource="{Binding Monitors}" SelectedItem="{Binding SelectedMonitor, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
+                   Style="{StaticResource MonitorList}" AutomationProperties.Name="{DynamicResource Ui.Monitor}"/>
           <StackPanel Orientation="Horizontal" Margin="2,14,0,0">
             <TextBlock Style="{StaticResource IconText}" Text="&#xE950;" FontSize="14" Foreground="{StaticResource MutedBrush}" Margin="0,1,8,0"/>
             <TextBlock Text="{local:UiLabel GraphicsName}" Foreground="{StaticResource MutedBrush}" FontSize="12.5"/>
