@@ -596,6 +596,7 @@ def test_shipped_texts_check_out_with_lf_on_every_machine():
         [git, "ls-files", "--", "LICENSE", "README.md", "CONTRIBUTING.md", "docs/*.md", "docs/SETUP_GUIDE.txt", "src/*/Licenses/*"],
         cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
     assert {"LICENSE", "docs/SETUP_GUIDE.txt", "src/Tsuki.Launcher/Licenses/SDL3-zlib.txt"} <= set(listed)
+    listed.extend(["src/Tsuki.App/Play/GameApp.cs", "src/Tsuki.Launcher/Shell.xaml", "tools/Publish-Enhanced.ps1"])
     attributes = subprocess.run([git, "check-attr", "eol", "--", *listed], cwd=REPO, capture_output=True, text=True, check=True).stdout
     eol = dict(line.rsplit(": eol: ", 1) for line in attributes.splitlines())
     assert [name for name in listed if eol.get(name) != "lf"] == []
@@ -606,7 +607,7 @@ def test_shipped_texts_check_out_with_lf_on_every_machine():
 
 # what src/Tsuki.Distribution.targets and the launcher projects ship from the repository, besides src/*/Licenses/*
 SHIPPED_TEXTS = ("LICENSE", "README.md", "CONTRIBUTING.md", "docs/SETUP_GUIDE.md", "docs/SETUP_GUIDE.txt", "docs/THIRD_PARTY.md",
-                 "docs/LINUX.md", "docs/MACOS.md")
+                 "docs/ENHANCED.md", "docs/LINUX.md", "docs/MACOS.md")
 REFRESH = ("git ls-files -z -- LICENSE '*.md' '*.txt' | xargs -0 rm -f && git ls-files -z --deleted | xargs -0 git checkout --")
 
 

@@ -1,7 +1,6 @@
-# Text files are stored with LF. Shell scripts and the texts a package ships (licences and guides) are also checked out
-# with LF, so a publish carries the same bytes from every fresh checkout. An older checkout keeps its CRLF copies until they are
-# rewritten (tools/tests/test_repository_files.py checks the working tree and gives the command).
-* text=auto
+# LF keeps shader literals, WPF resources, manifests and release documents identical in
+# source archives and fresh Windows clones, including clones using core.autocrlf=true.
+* text=auto eol=lf
 *.sh text eol=lf
 *.md text eol=lf
 *.txt text eol=lf
