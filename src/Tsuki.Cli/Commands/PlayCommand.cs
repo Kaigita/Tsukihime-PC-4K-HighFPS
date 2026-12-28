@@ -77,9 +77,9 @@ public sealed partial class PlayCommand : ICliCommand
         }
 
         using HeadlessRig rig = HeadlessRig.Open(folder);
-        if (!rig.Source.Build.IsAnalysedBuild)
+        if (!rig.Source.HasSupportedLayout)
         {
-            error.WriteLine($"play: {folder} is not the analysed build (eboot.bin SHA-256 {rig.Source.Build.EbootSha256}); run `verify` first");
+            error.WriteLine($"play: {folder} does not have a supported eboot and table layout (eboot.bin SHA-256 {rig.Source.Build.EbootSha256}); run `verify` first");
             return ExitCode.Failed;
         }
 

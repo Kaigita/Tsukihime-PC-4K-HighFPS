@@ -88,16 +88,18 @@ public sealed class TextReferencesTests
     {
         Loaded data = Shared.Value;
         Dictionary<string, int> ops = data.Commands.GroupBy(c => c.OpName).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(42_590, ops["ZM"]);
+        Assert.Equal(FixtureRevision.ZmCount, ops["ZM"]);
         Assert.Equal(678, ops["MSAD"]);
         Assert.Equal(824, ops["SELR"]);
-        Assert.Equal(17, ops["ZD"]);
+        Assert.Equal(FixtureRevision.HasAlternateScripts ? 18 : 17, ops["ZD"]);
         SortedDictionary<int, List<TextCommand>> index = TextReferences.RefIndex(data.Commands);
         Assert.Equal(43_930, index.Values.Sum(v => v.Count));    // text.md 5.1: 43,930 references
         Assert.Equal(43_902, index.Count);                         // to 43,902 distinct ids
         Assert.Equal(43_958, index.Keys.Max());
         Assert.Equal(
-            [7695, 7927, 8662, 8663, 8736, 8737, 8749, 8761, 8912, 9036, 9308, 10483, 10484],
+            FixtureRevision.HasAlternateScripts
+                ? new[] { 7695, 7927, 8662, 8663, 8736, 8737, 8749, 8761, 8773, 8912, 9036, 9308, 10483, 10484 }
+                : [7695, 7927, 8662, 8663, 8736, 8737, 8749, 8761, 8912, 9036, 9308, 10483, 10484],
             TextReferences.ZdOnlyIds(data.Commands).ToArray());
         Assert.Equal(6, data.Commands.Count(c => c.Locked));    // the six three-argument story choices
     }
@@ -146,9 +148,9 @@ public sealed class TextReferencesTests
             }
         }
 
-        Assert.Equal(42_590, ops["ZM"]);
+        Assert.Equal(FixtureRevision.ZmCount, ops["ZM"]);
         // text.md 5.2: ZM($N) 40,734 and MSAD($N) 532, ZM($N^$N) 510
-        Assert.Equal(40_734, shapes["ZM($N)"]);
+        Assert.Equal(FixtureRevision.HasAlternateScripts ? 40_733 : 40_734, shapes["ZM($N)"]);
         Assert.Equal(532, shapes["MSAD($N)"]);
         Assert.Equal(510, shapes["ZM($N^$N)"]);
 

@@ -128,7 +128,9 @@ public sealed class EbootLocatorTests(ITestOutputHelper output)
         var identity = BuildIdentity.Identify(new Tsuki.Data.IO.DirectoryGameFiles(GameFolder.Require()), SharedEboot.Data);
         output.WriteLine(identity.Report());
         Assert.Equal(BuildMatch.Verified, identity.Match);
-        Assert.Same(KnownBuilds.Verified, identity.Known);
+        Assert.Same(FixtureRevision.ExpectedBuild, identity.Known);
+        Assert.Equal(FixtureRevision.IsOfficial, identity.HasSupportedLayout(null));
+        Assert.True(identity.HasSupportedLayout(Located));
         Assert.Equal("CUSA47999", identity.TitleId);
         Assert.Equal(new[] { Tsuki.Engine.Contracts.Language.Ja, Tsuki.Engine.Contracts.Language.En, Tsuki.Engine.Contracts.Language.Zc, Tsuki.Engine.Contracts.Language.Zt }, identity.TextLanguages);
         Assert.Equal(identity.TextLanguages, identity.FontLanguages);

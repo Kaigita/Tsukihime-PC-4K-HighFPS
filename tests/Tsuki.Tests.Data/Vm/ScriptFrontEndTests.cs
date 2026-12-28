@@ -14,7 +14,6 @@ namespace Tsuki.Tests.Data.Vm;
 public sealed class ScriptFrontEndTests
 {
     // script.md 1: 549 scripts, 19,617,273 decoded bytes, 1,083,168 statements, 98 distinct names, longest statement 207 (2.5).
-    private const int TotalBytes = 19_617_273;
     private const int TotalSegments = 1_083_168;
 
     // ---- slice: scripts 2 (00_01) and 3 (00_02), every field of the golden statements ---------------------------------------
@@ -213,7 +212,7 @@ public sealed class ScriptFrontEndTests
 
         m.AssertNone("per-script hashes of the canonical records (diff one with: python -m oracle.script --lines K)");
         Assert.Equal(TotalSegments, segments);
-        Assert.Equal(TotalBytes, bytes);
+        Assert.Equal(FixtureRevision.ScriptBytes, bytes);
         Assert.Equal(0, truncated);
     }
 
@@ -271,8 +270,9 @@ public sealed class ScriptFrontEndTests
         Assert.Equal(TotalSegments, total);
         Assert.Equal(207, longest); // script.md 2.5: the longest statement is a _GOTS in JUMP10
         Assert.Equal(98, names.Count); // script.md 1: 94 commands + ZM / ZZ / ZY / ZD
-        Assert.Equal(42_590, names["ZM"]); // ARCHITECTURE 5.4
-        Assert.Equal(487_857, names["WKST"]);
+        Assert.Equal(FixtureRevision.ZmCount, names["ZM"]); // ARCHITECTURE 5.4
+        Assert.Equal(FixtureRevision.HasAlternateScripts ? 487_855 : 487_857, names["WKST"]);
+        Assert.Equal(FixtureRevision.HasAlternateScripts ? 75 : 71, names["DMMY"]);
         Assert.Equal(1_741, names.Where(p => p.Key[0] == 'J').Sum(p => p.Value)); // every J... is JUMP (script.md 3.6)
         Assert.True(markers > 40_000);
     }

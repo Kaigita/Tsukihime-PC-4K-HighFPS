@@ -57,7 +57,8 @@ from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
 from . import GOLDEN_ROOT
-from .manifest import AreaWriter, Producer, dump_json, verify_area
+from .revisions import ALTERNATE_SCRIPTS
+from .manifest import AreaWriter, Producer, verify_area
 
 AREA = "script"
 PARTS: tuple[str, ...] = ("hashes", "fuzz", "tables")
@@ -118,8 +119,8 @@ def argument_lines(c: Any) -> list[str]:
     ranges: list[tuple[int, int]] = []
     try:
         ranges = obj_split(raw, c.arg_start - 1)
-    except ScriptError as e:
-        status = "quote" if "quoted" in str(e) else "noterm"
+    except ScriptError as error:
+        status = "quote" if "quoted" in str(error) else "noterm"
     recs: list[str] = []
     for s, e in ranges:
         data = raw[s:e]
@@ -315,12 +316,12 @@ _ARGS = ["0", "1", "-1", "240", "258-18", "154-19", "242.25", "2000.0", "F823", 
 
 
 def _fuzz_scripts(rng: random.Random, count: int) -> list[Any]:
-    from tsuki.script import ScriptError, parse_script
+    from tsuki.script import ScriptError
     out: list[Any] = []
     # the 0x300-byte window: the ';' falls on every offset around the limit, with and without a name at the start
     for off in range(0x2FC, 0x304):
-        for body in (b"x" * off + b";", b"_STCC(" + b"x" * (off - 6) + b";", b"_" + b"x" * (off - 1) + b";"):
-            data = body + b"_STCC(1);"
+        for prefix in (b"x" * off + b";", b"_STCC(" + b"x" * (off - 6) + b";", b"_" + b"x" * (off - 1) + b";"):
+            data = prefix + b"_STCC(1);"
             try:
                 seg, arg, _commands = script_records(data)
                 out.append([data.hex(), seg, arg])
@@ -426,7 +427,7 @@ def run(root: Path, game: Path, *, parts: Optional[Sequence[str]] = None, quick:
                       description=DESCRIPTION, game_dir=game)
     if "hashes" in wanted:
         pw = area.part("hashes", "per-script SHA-256 of the canonical segment and argument records")
-        pw.add_input(game / "image" / "allscr.mrg", full_hash=True)
+        archive = pw.add_input(game / "image" / "allscr.mrg", full_hash=True)
         rows = export_hashes(game, procs if procs else max(1, (mp.cpu_count() or 2) - 2), log)
         total = sum(r["segments"] for r in rows)
         pw.write_json("script_hashes.json", {
@@ -442,7 +443,8 @@ def run(root: Path, game: Path, *, parts: Optional[Sequence[str]] = None, quick:
         pw.count("segments", total)
         pw.check("scripts", SCRIPT_COUNT, len(rows), "script.md 1: 549 scripts")
         pw.check("segments", 1_083_168, total, "script.md 1 and ARCHITECTURE 10.3: 1,083,168 statements")
-        pw.check("bytes", 19_617_273, sum(r["bytes"] for r in rows), "script.md 1: 19,617,273 decoded bytes")
+        size = 19_617_199 if archive["sha256"] == ALTERNATE_SCRIPTS else 19_617_273
+        pw.check("bytes", size, sum(r["bytes"] for r in rows), "decoded bytes for this allscr.mrg revision")
         pw.finish()
     if "fuzz" in wanted:
         pw = area.part("fuzz", "random inputs with the oracle's answers for the raw readers and for synthetic scripts")

@@ -1,6 +1,6 @@
 # Publishing
 
-## Enhanced 1.0.3 for Windows x64
+## Enhanced 1.0.4 for Windows x64
 
 For this fork use the [Windows packaging recipe](ENHANCED.md#build-from-source).
 Start with a clean tree. Publish the player ZIP, the source ZIP for the exact build,

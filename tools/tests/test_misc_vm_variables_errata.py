@@ -20,6 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from oracle.revisions import alternate_scripts  # noqa: E402
 from tsuki import game_dir, image_dir  # noqa: E402
 from tsuki import misc_vm_variables_errata as mv  # noqa: E402
 from tsuki import vm_vars as vv  # noqa: E402
@@ -305,15 +306,18 @@ def test_corpus_census_and_classification() -> None:
     assert res["segments_split_count"] == 1_083_717 and res["scripts_ending_with_semicolon"] == 549
     k = res["kinds"]
     assert isinstance(k, dict)
-    assert k["WKST.0"] == {"F": 402_379, "C": 85_471, "G": 7}
-    assert k["WKST.2"] == {"lit": 487_836, "F": 20, "G": 1}
-    assert k["WKAD.0"] == {"F": 42_604, "C": 3_075} and k["WKAD.1"] == {"lit": 45_679}
+    alt = alternate_scripts()
+    assert k["WKST.0"] == {"F": 402_379, "C": 85_469 if alt else 85_471, "G": 7}
+    assert k["WKST.2"] == {"lit": 487_834 if alt else 487_836, "F": 20, "G": 1}
+    assert k["WKAD.0"] == {"F": 42_603 if alt else 42_604, "C": 3_075}
+    assert k["WKAD.1"] == {"lit": 45_678 if alt else 45_679}
     assert k["IF__.0"] == {"F": 641, "G": 553} and k["IF__.2"] == {"lit": 1194}
     assert k["WKOR.0"] == {"G": 21}
     for c, n in (("GOTS", 170), ("SELD", 170), ("SELA", 26), ("SELS", 1)):
         assert k[f"{c}.0"] == {"F": n}
         assert res["forms"][f"{c}.0"] == {"_Dddd": n}        # type: ignore[index]
-    assert res["c_uses_by_command"] == {"WKAD.C847": 3_075, "WKST.C847": 42_881, "WKST.C859": 42_590}
+    assert res["c_uses_by_command"] == {
+        "WKAD.C847": 3_075, "WKST.C847": 42_880 if alt else 42_881, "WKST.C859": 42_589 if alt else 42_590}
     assert res["max_f823_linear"] == 10
     cu = res["c_uses_by_f823"]
     assert isinstance(cu, dict)

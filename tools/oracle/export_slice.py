@@ -43,6 +43,7 @@ Run: ``python -m oracle.run slice`` (see oracle.run).  Everything goes to the lo
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import shutil
@@ -73,6 +74,7 @@ from tsuki.script_tables import OBJ_COMMANDS, SCENE_IDS, engine_handler, read_sc
 from tsuki.text import LANG_INDEX, ScriptText
 
 from . import TOOLS_ROOT
+from .revisions import ALTERNATE_SCRIPTS, BACKPORT, OFFICIAL
 from .manifest import AreaWriter, ManifestError, PartWriter, Producer, f32_json, sha1_bytes
 
 __all__ = [
@@ -152,7 +154,7 @@ EXPECTED_SE = {"MOON_SE03028": 598}
 EXPECTED_MOTIONS = (22523, 22524, 22525, 22526)
 EXPECTED_BGM_LOOP = {33: (962000, 8257999)}                     # ROADMAP spike S1
 EXPECTED_PROLOGUE = (4, 46, 47, 106)                            # RR 7.2 step 3
-EXPECTED_EBOOT = (12767802, "c2843415fdfda5ebbc84f4d55c6cca044a7476436cf0cfdfccac83116beeb918")
+EXPECTED_EBOOT = (12767802, OFFICIAL)
 EXPECTED_COUNTS = {"triplet_entries": 49620, "allscr_sections": 552, "text_lines": 43969,
                    "text_languages": 5, "voices": 16464, "movies": 134}
 TRIPLETS = ("allpac0", "allpac1", "allpac1_2", "allpac2", "allpac3", "allpac4", "parts",
@@ -674,7 +676,8 @@ def export_eboot(part: PartWriter, ctx: SliceContext, spec: SliceSpec) -> None:
     raw_head = data[:0x200]
     sha1_full = sha1_bytes(data)
     part.check("eboot.size", EXPECTED_EBOOT[0], inp["size"], "RUNTIME_REQUIREMENTS 3.3 item 1")
-    part.check("eboot.sha256", EXPECTED_EBOOT[1], inp["sha256"], "RUNTIME_REQUIREMENTS 3.3 item 1")
+    expected_sha = BACKPORT if inp["sha256"] == BACKPORT else EXPECTED_EBOOT[1]
+    part.check("eboot.sha256", expected_sha, inp["sha256"], "supported 1.01 fingerprints")
     probes: dict[str, Any] = {}
     se = SelfEboot.open(eb_path)
     try:
@@ -744,7 +747,7 @@ def export_eboot(part: PartWriter, ctx: SliceContext, spec: SliceSpec) -> None:
     for k, got in counts.items():
         part.count(k, got)
     build = {"eboot": {"path": "eboot.bin", "size": inp["size"], "sha256": inp["sha256"], "sha1": sha1_full},
-             "expected": {"size": EXPECTED_EBOOT[0], "sha256": EXPECTED_EBOOT[1]},
+             "expected": {"size": EXPECTED_EBOOT[0], "sha256": expected_sha},
              "probes": probes, "counts": counts}
     part.write_json("build.json", build, _producer("export_eboot", {"table": "build"}, (
         "eboot.selfelf.Eboot", "eboot.uitext.read_table", "tsuki.image_catalog.find_catalog",
@@ -2096,7 +2099,16 @@ def export_s4(part: PartWriter, ctx: SliceContext, spec: SliceSpec) -> None:
     part.check("sha1_equal_spike", [], [f"{r['archive']}#{r['index']}" for r in rows if r["sha1"] != r["spike_sha1"]],
                "docs/status/spikes/S4.md (154 / 154 equal)")
     if not spec.s4_list:
-        part.check("count", 154, len(rows), "docs/status/spikes/S4.md")
+        # S4 samples a seeded set weighted by the commands in allscr.mrg.
+        scripts_input = part.add_input(ctx.img / "allscr.mrg", full_hash=True)
+        if scripts_input["sha256"] == ALTERNATE_SCRIPTS:
+            ids = sorted((r["archive"], r["index"]) for r in rows)
+            key = "".join(f"{a}:{i}\n" for a, i in ids).encode("ascii")
+            part.check("count", 155, len(rows), "1.01 alternate script census")
+            part.check("selection", "90eb4f6696e99017d8a253fdc78c54cd48c00a99a7935166ed61163b15e55d05",
+                       hashlib.sha256(key).hexdigest(), "1.01 alternate S4 picture identities")
+        else:
+            part.check("count", 154, len(rows), "docs/status/spikes/S4.md")
 
 
 # ---------------------------------------------------------------------------

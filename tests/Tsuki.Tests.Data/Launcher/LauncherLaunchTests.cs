@@ -35,6 +35,9 @@ public sealed class LauncherLaunchTests : IDisposable
         Assert.Equal("CUSA47999", info.TitleId);
         Assert.Equal(GameFolderCheck.AnalysedVersion, info.AppVersion);
         Assert.Equal(info.ChecksTotal, info.ChecksPassed);
+        Assert.True(info.ChecksAccepted);
+        Assert.True(info.IsVerifiedBuild);
+        Assert.Contains(FixtureRevision.ExpectedBuild.Name, info.BuildName, StringComparison.Ordinal);
         Assert.True(info.TotalBytes > 10_000_000_000);
         Assert.Equal(134, info.Movies);
 
@@ -73,7 +76,8 @@ public sealed class LauncherLaunchTests : IDisposable
         Assert.True(File.Exists(paths.LastRunLog));
         string log = File.ReadAllText(paths.LastRunLog);
         Assert.Contains("game folder " + game, log, StringComparison.Ordinal);
-        Assert.Contains("analysed build: True", log, StringComparison.Ordinal);
+        Assert.Contains($"analysed build: {FixtureRevision.IsOfficial}, supported layout: True", log, StringComparison.Ordinal);
+        Assert.Contains(FixtureRevision.ExpectedBuild.Name, log, StringComparison.Ordinal);
 
         // the keys that apply once were applied to the config block and taken out of the file; the others stay
         SaveSummary save = SaveTools.Summarize(paths.SaveFile);

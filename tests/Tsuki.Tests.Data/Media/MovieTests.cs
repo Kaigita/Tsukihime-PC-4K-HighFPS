@@ -111,6 +111,8 @@ public sealed class MovieTests(ITestOutputHelper output)
         Assert.Equal(PrologueFrames, pipeline.FramesDecoded);
         Assert.Equal(PrologueSamples, samples);
         Assert.Equal(PrologueSamples, pipeline.AudioSamplesDecoded);
+        Assert.Equal(PrologueSamples, pipeline.AudioSamplesOut);
+        Assert.Equal(PrologueSamples, info.GetProperty("audio").GetProperty("duration_ts").GetInt64());
         Assert.Equal(0, pipeline.FirstAudioSample);
         Assert.Equal(audioSha1, Convert.ToHexStringLower(audioHash.GetHashAndReset()));
     }
@@ -229,6 +231,7 @@ public sealed class MovieTests(ITestOutputHelper output)
         Assert.Null(player.Error);
         Assert.Equal(179, lastIndex);                       // the last frame was shown
         Assert.True(shown >= 171, $"only {shown} of 180 frames were shown");
+        Assert.Equal(288_000, player.Pipeline.AudioSamplesOut);
         Assert.True(player.Pipeline.Pcm.ReadFrames >= 280_000, "the mixer pulled the movie's audio");
         host.Perform(MovieCommand.Stop(MovieSlotForTest));
         Assert.Equal(0, host.OpenSlots);

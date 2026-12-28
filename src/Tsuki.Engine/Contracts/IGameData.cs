@@ -144,7 +144,7 @@ public sealed record BuildInfo(string Source, long EbootSize, string EbootSha256
     /// <summary>SHA-256 of the analysed eboot.bin (RR 3.3 item 1).</summary>
     public const string AnalysedEbootSha256 = "c2843415fdfda5ebbc84f4d55c6cca044a7476436cf0cfdfccac83116beeb918";
 
-    /// <summary>True when every eboot address in the documents applies to this copy (RR 3.3).</summary>
+    /// <summary>True only for the exact original reference binary (RR 3.3), distinct from another supported layout.</summary>
     public bool IsAnalysedBuild =>
         EbootSize == AnalysedEbootSize && string.Equals(EbootSha256, AnalysedEbootSha256, StringComparison.Ordinal);
 }

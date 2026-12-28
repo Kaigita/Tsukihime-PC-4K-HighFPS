@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Security.Cryptography;
 using Tsuki.Data.Containers;
 using Tsuki.Data.IO;
 using Tsuki.Engine.Contracts;
@@ -8,7 +7,7 @@ using Tsuki.Engine.Contracts;
 namespace Tsuki.Data.Verification;
 
 /// <summary>
-/// Confirms that a CUSA47999 folder is the analysed build before any table is read (RR 3.3,
+/// Checks CUSA47999 against the reference or a known 1.01 variant with matching tables (RR 3.3,
 /// ARCHITECTURE 4.1): eboot.bin by exact size and SHA-256, two structural probes, and the counts of
 /// FORMATS section 2. Only small ranges of the archives are read (the .hed, the .nam, the lengths of the
 /// .mrg files, a few sections of the standalone files), so it takes well under a second.
@@ -141,12 +140,13 @@ public static class BuildCheck
             }
 
             byte[] data = files.ReadAll(EbootPath);
-            string sha = Convert.ToHexStringLower(SHA256.HashData(data));
-            Info = new BuildInfo(files.Description, length, sha);
             Identity = BuildIdentity.Identify(files, data);
-            if (string.Equals(sha, BuildInfo.AnalysedEbootSha256, StringComparison.Ordinal))
+            string sha = Identity.EbootSha256;
+            Info = new BuildInfo(files.Description, length, sha);
+            KnownBuild? known = Identity.Known;
+            if (known is not null)
             {
-                Pass("eboot.sha256", "eboot.bin SHA-256", BuildInfo.AnalysedEbootSha256, sha);
+                Pass("eboot.sha256", "eboot.bin SHA-256", known.EbootSha256, sha);
             }
             else
             {
@@ -158,8 +158,8 @@ public static class BuildCheck
             }
 
             // package K25: what the dump is, and whether every table can be found in this eboot
-            Results.Add(new CheckResult("eboot.identity", "build identity", Identity.Match == BuildMatch.Verified && Identity.Known == KnownBuilds.Verified ? CheckStatus.Pass : CheckStatus.Note,
-                BuildFailure.None, KnownBuilds.Verified.Name, Identity.Describe(), string.Empty));
+            Results.Add(new CheckResult("eboot.identity", "build identity", known is not null ? CheckStatus.Pass : CheckStatus.Note,
+                BuildFailure.None, (known ?? KnownBuilds.Verified).Name, Identity.Describe(), string.Empty));
 
             // Structural probes: a self-test when the hash matches, diagnostics when it does not.
             bool selfOk = data.Length >= 4 && data.AsSpan(0, 4).SequenceEqual(AnalysedBuild.SelfMagic);
@@ -215,7 +215,16 @@ public static class BuildCheck
             }
 
             Locations = located;
-            if (located.Complete)
+            if (Identity.HasSupportedLayout(located))
+            {
+                Pass("eboot.tables", "eboot tables", "documented addresses and counts", located.Summary());
+            }
+            else if (located.Complete && known == KnownBuilds.Backport)
+            {
+                Fail("eboot.tables", "eboot tables", BuildFailure.EbootProbeFailed, "documented addresses and counts",
+                    located.Summary(), "A known eboot did not produce the expected table addresses and counts.");
+            }
+            else if (located.Complete)
             {
                 Note("eboot.tables", "eboot tables", "at the documented addresses", located.Summary(),
                     $"The eboot is not the verified one; {located.Summary()}.");

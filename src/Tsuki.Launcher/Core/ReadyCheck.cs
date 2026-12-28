@@ -1,6 +1,5 @@
 // The "Ready check" card of the Play page (package K17): one row per thing the game needs, each with a state and the page that fixes it. Package K25: the game folder
 // row says which build was found (verified, another known eboot, another version of the release, an unknown build) and names an update folder beside the game.
-using Tsuki.Data.Verification;
 
 namespace Tsuki.Launcher.Core;
 
@@ -82,7 +81,7 @@ public static class ReadyCheck
             FolderState.PkgFile => new ReadyRow("Game folder", "A .pkg file was chosen: extract it first, then choose the extracted CUSA47999 folder.", CheckState.Warning, LauncherPage.GameFiles),
             FolderState.UpdateOnly => new ReadyRow("Game folder", "Only the update folder was found; the base game must be beside it.", CheckState.Warning, LauncherPage.GameFiles),
             FolderState.Several => new ReadyRow("Game folder", "Several game folders are inside the chosen one; choose one of them.", CheckState.Warning, LauncherPage.GameFiles),
-            FolderState.Ready when folder.IsVerifiedBuild || folder.Build == BuildMatch.Verified => new ReadyRow("Game folder", $"{folder.TitleId ?? "Game"} found, {version}{update}: {folder.BuildText}", CheckState.Ok),
+            FolderState.Ready when folder.IsVerifiedBuild => new ReadyRow("Game folder", $"{folder.TitleId ?? "Game"} found, {version}{update}: {folder.BuildText}", CheckState.Ok),
             FolderState.Ready => new ReadyRow("Game folder", $"{folder.TitleId ?? "Game"} found, {version}{update}: {folder.BuildText}", CheckState.Warning, LauncherPage.GameFiles),
             _ => new ReadyRow("Game folder", $"{folder.TitleId ?? "Game"} found, {version}{update}", CheckState.Ok),
         });

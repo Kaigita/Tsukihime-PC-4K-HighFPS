@@ -19,6 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from oracle.revisions import alternate_scripts  # noqa: E402
 from tsuki import game_dir, image_dir  # noqa: E402
 from tsuki import vm_vars as vv  # noqa: E402
 from tsuki.vm_vars import Role, VarState, execute_text, parse_operand  # noqa: E402
@@ -321,9 +322,10 @@ def test_corpus_operand_census() -> None:
                 if name == "WKAD" and t is not None and t.kind == "F" and t.index == vv.MSG_INDEX_VAR:
                     f823 += parse_operand(args[1]).index
     assert nseg == 1_083_168                               # engine.md 5.3 erratum (d)
-    assert kinds[("WKST", 0, "F")] == 402_379 and kinds[("WKST", 0, "C")] == 85_471
+    alt = alternate_scripts()
+    assert kinds[("WKST", 0, "F")] == 402_379 and kinds[("WKST", 0, "C")] == (85_469 if alt else 85_471)
     assert kinds[("WKST", 0, "G")] == 7 and kinds[("WKST", 2, "F")] == 20 and kinds[("WKST", 2, "G")] == 1
-    assert kinds[("WKAD", 0, "F")] == 42_604 and kinds[("WKAD", 0, "C")] == 3_075
+    assert kinds[("WKAD", 0, "F")] == (42_603 if alt else 42_604) and kinds[("WKAD", 0, "C")] == 3_075
     assert kinds[("IF__", 0, "F")] == 641 and kinds[("IF__", 0, "G")] == 553
     assert kinds[("IF__", 2, "lit")] == 1194 and kinds[("WKOR", 0, "G")] == 21
     for c in ("GOTS", "SELD"):
@@ -331,7 +333,7 @@ def test_corpus_operand_census() -> None:
     assert kinds[("SELA", 0, "F")] == 26 and kinds[("SELS", 0, "F")] == 1
     # message-relative slots: C847 + k (k = F823 = 0..10), C859 + k (k = 1..10)
     assert max(k for (b, k) in ks if b == 847) == 10 and min(k for (b, k) in ks if b == 859) == 1
-    assert sum(n for (b, k), n in ks.items() if b == 847) == 42_590 + 291 + 3_075
+    assert sum(n for (b, k), n in ks.items() if b == 847) == (42_589 if alt else 42_590) + 291 + 3_075
     # every F index a script touches is kept by the history record; every G is system data
     lists = set(vv.HISTORY_U16) | set(vv.HISTORY_BOOL) | set(vv.HISTORY_S8)
     assert len(fidx) == 78 and fidx <= lists and 0 in vv.HISTORY_U16

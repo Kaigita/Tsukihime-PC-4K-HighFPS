@@ -54,7 +54,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import IO, Any, Callable, Optional, Sequence
 
 import numpy as np
 
@@ -479,34 +479,55 @@ def _frame_md5s(path: Path, limit: Optional[int]) -> list[tuple[int, int, str]]:
     return rows
 
 
-def _audio_digest(path: Path) -> Optional[dict[str, Any]]:
-    """SHA-1, sample count and peak of the AAC track as float32 LE stereo 48 kHz (what libavcodec + swresample produce)."""
-    import subprocess
-    if _probe(path)["audio"] is None:
-        return None
-    cmd = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "f32le", "-ar", "48000",
-           "-ac", "2", "-"]
+def _movie_pcm_digest(pcm: IO[bytes], samples: int) -> dict[str, Any]:
+    """Digest the playable float32 stereo frames, excluding only final AAC packet padding.
+
+    Some ffmpeg CLIs emit the whole final AAC frame. The bundled decoder honors
+    MP4 duration_ts. Never fill missing data or accept even one extra full packet.
+    """
+    if samples <= 0:
+        raise ValueError("missing movie audio duration")
     h = hashlib.sha1()
+    remaining = samples * 8
     total = 0
+    hashed = 0
     peak = 0.0
     carry = b""
+    while chunk := pcm.read(1 << 22):
+        total += len(chunk)
+        if total >= (samples + 1024) * 8:
+            raise ValueError("extra AAC audio exceeds end padding")
+        data = carry + chunk[:remaining]
+        remaining -= min(len(chunk), remaining)
+        usable = len(data) - len(data) % 8
+        carry = data[usable:]
+        if usable:
+            hashed += usable // 8
+            h.update(data[:usable])
+            x = np.frombuffer(data[:usable], dtype="<f4")
+            peak = max(peak, float(np.abs(x).max()))
+    if remaining or total % 8:
+        raise ValueError("truncated movie audio")
+    return {"sha1": h.hexdigest(), "samples_per_channel": hashed,
+            "padding_samples": total // 8 - hashed, "peak": repr(peak)}
+
+
+def _audio_digest(path: Path) -> Optional[dict[str, Any]]:
+    """Use the native 48 kHz sample clock of the reference movies."""
+    import subprocess
+    audio = _probe(path)["audio"]
+    if audio is None:
+        return None
+    if (audio["codec_name"], audio["time_base"], int(audio["sample_rate"])) != ("aac", "1/48000", 48_000):
+        raise ValueError(f"unexpected movie audio time base or codec in {path.name}")
+    cmd = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "f32le", "-ar", "48000",
+           "-ac", "2", "-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
         assert proc.stdout is not None
-        while True:
-            chunk = proc.stdout.read(1 << 22)
-            if not chunk:
-                break
-            h.update(chunk)
-            total += len(chunk)
-            data = carry + chunk
-            usable = len(data) - (len(data) % 4)
-            carry = data[usable:]
-            x = np.frombuffer(data[:usable], dtype="<f4")
-            if x.size:
-                peak = max(peak, float(np.abs(x).max()))
+        digest = _movie_pcm_digest(proc.stdout, int(audio["duration_ts"]))
         if proc.wait() != 0:
             raise RuntimeError(f"ffmpeg failed on {path.name}")
-    return {"sha1": h.hexdigest(), "samples_per_channel": total // 8, "peak": repr(peak)}
+    return digest
 
 
 def export_movie(part: PartWriter, game: Path, log: Optional[Callable[[str], None]] = None) -> None:
@@ -724,7 +745,7 @@ def _sound_scenarios(game: Path, log: Optional[Callable[[str], None]]) -> tuple[
 
     for dn, cfg in (("duck_on", {"duck": 1}), ("duck_on_bgm70", {"duck": 1, "bgm": 70}), ("duck_on_muted", {"duck": 1, "mute_bgm": 1}),
                     ("duck_off", {"duck": 0}), ("duck_loud", {"duck": 1, "bgm": 100})):
-        steps = [["r", "_MPLY(33,,`017:90);"], ["u", 1]]
+        steps: list[list[Any]] = [["r", "_MPLY(33,,`017:90);"], ["u", 1]]
         for block in range(8):
             active = block % 2 == 0
             steps += [["duck", active], ["u", 1]] * (30 + 17 * block)

@@ -576,6 +576,17 @@ public sealed class GameLayoutTests : IDisposable
     }
 
     [Fact]
+    public void ARegisteredVariantRequiresItsExactSizeAndFullHashAndIsNotTheAnalysedBinary()
+    {
+        KnownBuild variant = KnownBuilds.Backport;
+        Assert.Same(variant, KnownBuilds.Find(variant.EbootSize, variant.EbootSha256.ToUpperInvariant()));
+        Assert.Null(KnownBuilds.Find(variant.EbootSize - 1, variant.EbootSha256));
+        Assert.Null(KnownBuilds.Find(variant.EbootSize, variant.EbootSha256[..^1]));
+        Assert.Null(KnownBuilds.Find(variant.EbootSize, "0" + variant.EbootSha256[1..]));
+        Assert.False(new Tsuki.Engine.Contracts.BuildInfo("fixture", variant.EbootSize, variant.EbootSha256).IsAnalysedBuild);
+    }
+
+    [Fact]
     public void ADriveRootStaysTheRootAndATrailingSeparatorIsDropped()
     {
         // K27: "D:\" trimmed to "D:" made GetFullPath answer the process's current directory on that drive; the root must stay the root, a bare "D:" means the root too

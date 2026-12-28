@@ -72,9 +72,9 @@ public sealed class CensusCommand : ICliCommand
         }
 
         using GameFolderSource source = GameFolderSource.Open(folder, new MediaAudioDecoder(), decodeParallelism: Math.Max(1, threads / 4));
-        if (!source.Build.IsAnalysedBuild)
+        if (!source.HasSupportedLayout)
         {
-            error.WriteLine($"census: {folder} is not the analysed build (eboot.bin SHA-256 {source.Build.EbootSha256}); run `verify` first");
+            error.WriteLine($"census: {folder} does not have a supported eboot and table layout (eboot.bin SHA-256 {source.Build.EbootSha256}); run `verify` first");
             return ExitCode.Failed;
         }
 

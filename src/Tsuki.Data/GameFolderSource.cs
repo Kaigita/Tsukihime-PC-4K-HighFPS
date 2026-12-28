@@ -82,6 +82,9 @@ public sealed class GameFolderSource : IGameData, IDisposable
     /// <summary>Where the eboot's tables were found when they had to be located by content; null for the verified build (package K25).</summary>
     public LocateResult? TableLocations { get; }
 
+    /// <summary>The eboot matches a supported fingerprint and all required table locations.</summary>
+    public bool HasSupportedLayout => Identity.HasSupportedLayout(TableLocations);
+
     /// <summary>The languages the data supports (<see cref="BuildIdentity.AvailableLanguages"/>).</summary>
     public IReadOnlyList<Language> AvailableLanguages => Identity.AvailableLanguages;
 

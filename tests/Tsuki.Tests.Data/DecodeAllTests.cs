@@ -50,8 +50,14 @@ public sealed class DecodeAllTests
         }
 
         var m = new Mismatches();
-        foreach (var want in Expected)
+        foreach (var original in Expected)
         {
+            Row want = original.Source switch
+            {
+                "allpac3" when FixtureRevision.HasAlternatePictures => original with { Compressed = 347_693_809 },
+                "allscr.mrg" when FixtureRevision.HasAlternateScripts => original with { Compressed = 9_433_927, Decompressed = 19_633_583 },
+                _ => original,
+            };
             if (!rows.TryGetValue(want.Source, out var got))
             {
                 m.Add($"{want.Source}: no row in the decode-all output");

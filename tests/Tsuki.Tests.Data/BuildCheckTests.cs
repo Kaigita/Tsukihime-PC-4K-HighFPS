@@ -24,8 +24,12 @@ public sealed class BuildCheckTests
         Assert.Equal(BuildFailure.None, report.PrimaryFailure);
         Assert.NotNull(report.Info);
         Assert.Equal(12_767_802, report.Info.EbootSize);
-        Assert.Equal("c2843415fdfda5ebbc84f4d55c6cca044a7476436cf0cfdfccac83116beeb918", report.Info.EbootSha256);
-        Assert.True(report.Info.IsAnalysedBuild);
+        Assert.Equal(FixtureRevision.ExpectedBuild.EbootSha256, report.Info.EbootSha256);
+        Assert.Equal(FixtureRevision.IsOfficial, report.Info.IsAnalysedBuild);
+        Assert.Same(FixtureRevision.ExpectedBuild, report.Identity!.Known);
+        Assert.True(report.Identity.HasSupportedLayout(report.Locations));
+        Assert.Equal(FixtureRevision.IsOfficial, report.Locations is null);
+        Assert.Empty(report.Notes);
     }
 
     [GameDataFact]
@@ -94,6 +98,8 @@ public sealed class BuildCheckTests
         Assert.Contains(report.Checks, c => c.Id == "eboot.size" && c.Passed);
         Assert.Contains(report.Checks, c => c.Id == "eboot.probe.self" && c.Passed);
         Assert.False(report.Info!.IsAnalysedBuild);
+        Assert.Null(report.Identity!.Known);
+        Assert.False(report.Identity.HasSupportedLayout(report.Locations));
     }
 
     [GameDataFact]
@@ -180,7 +186,9 @@ public sealed class BuildCheckTests
         Assert.Equal(ExitCode.Ok, exit);
         Assert.Equal(string.Empty, error.ToString());
         Assert.Contains("RESULT: ACCEPTED", text);
-        Assert.Contains("c2843415fdfda5ebbc84f4d55c6cca044a7476436cf0cfdfccac83116beeb918", text);
+        Assert.Contains(FixtureRevision.ExpectedBuild.EbootSha256, text);
+        Assert.Contains(FixtureRevision.ExpectedBuild.Name, text);
+        Assert.Contains(FixtureRevision.IsOfficial ? "this is the verified build" : "supported 1.01 variant", text);
         Assert.Contains("49,620", text);
         Assert.Contains("891", text);
         Assert.Contains("552", text);

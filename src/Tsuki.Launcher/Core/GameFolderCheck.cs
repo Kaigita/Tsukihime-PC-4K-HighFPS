@@ -78,8 +78,11 @@ public sealed record GameFolderInfo(
     /// <summary>True when the game can be started from this folder.</summary>
     public bool IsReady => State == FolderState.Ready;
 
-    /// <summary>True when the folder holds the verified build (the one the port was played on).</summary>
-    public bool IsVerifiedBuild => IsReady && Build == BuildMatch.Verified && (BuildName is null || BuildName.StartsWith("known build: " + KnownBuilds.Verified.Name, StringComparison.Ordinal));
+    /// <summary>Result of the full check, separate from the display name and the eboot-only match.</summary>
+    public bool ChecksAccepted { get; init; }
+
+    /// <summary>Ready and verified by the complete check. Unnamed preview folders retain the default status.</summary>
+    public bool IsVerifiedBuild => IsReady && Build == BuildMatch.Verified && (ChecksAccepted || BuildName is null);
 
     /// <summary>The failed checks' messages (never null).</summary>
     public IReadOnlyList<string> ProblemList => Problems ?? [];
@@ -203,7 +206,10 @@ public static class GameFolderCheck
                 identity?.Match ?? BuildMatch.Unknown,
                 identity?.Describe(),
                 report.Locations?.Summary(),
-                identity?.AvailableLanguages);
+                identity?.AvailableLanguages)
+            {
+                ChecksAccepted = verified,
+            };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {

@@ -80,7 +80,9 @@ public static class BuildReportFormatter
 
         if (report.Accepted)
         {
-            sb.AppendLine("RESULT: ACCEPTED - this is the verified build; every eboot address and archive count of the documents applies.");
+            sb.AppendLine(report.Identity?.Known == KnownBuilds.Backport
+                ? "RESULT: ACCEPTED - supported 1.01 variant; fingerprint, located tables and archive counts match."
+                : "RESULT: ACCEPTED - this is the verified build; every eboot address and archive count of the documents applies.");
         }
         else if (report.Usable)
         {

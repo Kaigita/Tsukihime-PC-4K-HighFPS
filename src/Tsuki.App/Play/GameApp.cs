@@ -582,7 +582,7 @@ internal sealed class GameApp : IDisposable
             }
         }
 
-        _log.WriteLine($"game folder {folder} ({_source.Build.EbootSize} byte eboot, analysed build: {_source.Build.IsAnalysedBuild})");
+        _log.WriteLine($"game folder {folder} ({_source.Build.EbootSize} byte eboot, analysed build: {_source.Build.IsAnalysedBuild}, supported layout: {_source.HasSupportedLayout})");
         LogIdentity();
         SetWindowTitle(_lang);          // the game's own name, from the folder's param.sfo, in the start-up language; OpenGame follows the profile's language
         StartFaceIcon(folder);
@@ -593,9 +593,9 @@ internal sealed class GameApp : IDisposable
         OpenGame();
         PresentBlank();
         SetUpInput();
-        if (_source.Identity.Known != KnownBuilds.Verified)
+        if (!_source.HasSupportedLayout)
         {
-            // not the verified build: said once on the screen too, so a bug report knows what ran (package K25)
+            // Unverified layouts keep the on-screen warning. The log always identifies the exact build.
             _runtime.Ui.ShowToast(PortText.Format(PortString.BuildOtherVersion, _services.Language, _source.Identity.Describe()), brief: false);
         }
 

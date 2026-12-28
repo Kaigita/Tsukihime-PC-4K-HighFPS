@@ -21,6 +21,7 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
     public sealed class Layouts : IDisposable
     {
         private readonly List<string> _junctions = [];
+        private readonly Dictionary<string, string> _targets = new(StringComparer.OrdinalIgnoreCase);
 
         public Layouts()
         {
@@ -101,6 +102,12 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
 
         private void Junction(string link, string target)
         {
+            if (!Path.GetFullPath(link).StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                link.Contains('%') || target.Contains('%'))
+            {
+                throw new InvalidOperationException("Unsafe test junction path");
+            }
+
             using Process p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
             p.WaitForExit();
             if (p.ExitCode != 0 || !Directory.Exists(link))
@@ -109,10 +116,35 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
             }
 
             _junctions.Add(link);
+            _targets.Add(link, Path.GetFullPath(target));
+        }
+
+        private static void AssertNoLinks(DirectoryInfo dir)
+        {
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("Unexpected link under test root: " + dir.FullName);
+            }
+
+            foreach (DirectoryInfo child in dir.EnumerateDirectories())
+            {
+                AssertNoLinks(child);
+            }
         }
 
         public void Dispose()
         {
+            // Refuse cleanup if any alias changed, and never walk a linked directory.
+            foreach (string path in _junctions)
+            {
+                DirectoryInfo alias = new(path);
+                if ((alias.Attributes & FileAttributes.ReparsePoint) == 0 ||
+                    !string.Equals(alias.ResolveLinkTarget(false)?.FullName, _targets[path], StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new IOException("Test junction changed: " + path);
+                }
+            }
+
             // the junctions first, as links (never into the game folder), then the rest
             foreach (string j in _junctions.AsEnumerable().Reverse())
             {
@@ -122,9 +154,11 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
                 }
                 catch (IOException)
                 {
+                    return;
                 }
             }
 
+            AssertNoLinks(new DirectoryInfo(Root));
             try
             {
                 Directory.Delete(Root, recursive: true);
@@ -166,10 +200,11 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
 
         using GameFolderSource source = GameFolderSource.Open(_layouts.Parent);
         Assert.Equal(BuildMatch.Verified, source.Identity.Match);
-        Assert.Same(KnownBuilds.Verified, source.Identity.Known);
-        Assert.Null(source.TableLocations);
+        Assert.Same(FixtureRevision.ExpectedBuild, source.Identity.Known);
+        Assert.Equal(FixtureRevision.IsOfficial, source.TableLocations is null);
+        Assert.True(source.HasSupportedLayout);
         Assert.Equal(549, source.ScriptCount);
-        Assert.True(source.Build.IsAnalysedBuild);
+        Assert.Equal(FixtureRevision.IsOfficial, source.Build.IsAnalysedBuild);
         Assert.Equal(GameLayoutKind.Game, source.Layout.Kind);
         _ = game;
     }
@@ -209,6 +244,7 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
             // no update folder beside the game on this machine: the base alone (with its unknown eboot) must still be found by content
             using GameFolderSource alone = GameFolderSource.Open(_layouts.SplitBase);
             Assert.Equal(BuildMatch.KnownRelease, alone.Identity.Match);
+            Assert.False(alone.HasSupportedLayout);
             Assert.NotNull(alone.TableLocations);
             Assert.True(alone.TableLocations!.Complete);
             output.WriteLine("no update folder on this machine; the base with an unknown eboot: " + alone.TableLocations.Summary());
@@ -261,8 +297,9 @@ public sealed class GameLayoutRealDataTests : IClassFixture<GameLayoutRealDataTe
         string parentLog = Run(app, _layouts.Parent, "parent", out int parentExit);
         Assert.Equal(0, parentExit);
         Assert.Contains("game folder " + Path.Combine(_layouts.Parent, "CUSA47999"), parentLog, StringComparison.Ordinal);
-        Assert.Contains("build: known build: " + KnownBuilds.Verified.Name, parentLog, StringComparison.Ordinal);
-        Assert.Contains("tables: at the documented addresses", parentLog, StringComparison.Ordinal);
+        Assert.Contains("build: known build: " + FixtureRevision.ExpectedBuild.Name, parentLog, StringComparison.Ordinal);
+        Assert.Contains(FixtureRevision.IsOfficial ? "tables: at the documented addresses" : "tables: 66 tables located by content",
+            parentLog, StringComparison.Ordinal);
         Assert.Contains("languages: text ja en zc zt", parentLog, StringComparison.Ordinal);
 
         string damagedLog = Run(app, _layouts.Damaged, "damaged", out int damagedExit);

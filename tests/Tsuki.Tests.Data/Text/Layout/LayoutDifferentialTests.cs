@@ -53,8 +53,31 @@ public sealed class LayoutDifferentialTests
     public void TheGoldenEngineLayoutsAreEqualRecordForRecord()
     {
         string path = LayoutData.Repo("samples", "textbox", "engine_layout_golden.json");
+        Assert.True(File.Exists(path), "Generate local engine references with python -m oracle.engine_layout (see docs/ENHANCED.md).");
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
         var cases = doc.RootElement.GetProperty("cases");
+
+        // An original upstream reference may not have provenance. Our regenerated
+        // references must belong to these exact inputs and not duplicate samples.
+        if (doc.RootElement.TryGetProperty("generator", out var generator) &&
+            generator.GetString() == "engine_layout/v1")
+        {
+            Assert.Equal(FixtureRevision.ExpectedBuild.EbootSha256, doc.RootElement.GetProperty("eboot_sha256").GetString());
+            using var archive = File.OpenRead(Path.Combine(GameFolder.Require(), "image", "script_text.mrg"));
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(archive)), doc.RootElement.GetProperty("script_sha256").GetString());
+            var keys = new HashSet<(int Language, int Line, int Flags, int Window)>();
+            foreach (var sample in cases.EnumerateArray())
+            {
+                Assert.True(keys.Add((sample.GetProperty("lang").GetInt32(), sample.GetProperty("id").GetInt32(),
+                    sample.GetProperty("flags").GetInt32(), sample.GetProperty("window").GetInt32())));
+                Assert.Equal(32, sample.GetProperty("line_width").GetArrayLength());
+                Assert.Equal(32, sample.GetProperty("line_height").GetArrayLength());
+            }
+
+            Assert.Equal(521, keys.Count(k => k.Flags == 0 && k.Window == 0));
+            Assert.Equal(80, keys.Count(k => k.Flags == 1 << 20 && k.Window == 5));
+        }
+
         var lines = LayoutData.ScriptLines;
         var m = new Mismatches();
         int count = 0;

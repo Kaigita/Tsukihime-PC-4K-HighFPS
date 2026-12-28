@@ -81,7 +81,7 @@ public sealed class AllscrTests
 
         mismatches.AssertNone("allscr");
         Assert.Equal(549, scripts);
-        Assert.Equal(19_617_273, bytes);          // script.md 1
+        Assert.Equal(FixtureRevision.ScriptBytes, bytes);
         Assert.Equal(3_654, labelsTotal);         // script.md 2.4
     }
 

@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from oracle.revisions import alternate_scripts  # noqa: E402
 from tsuki import game_dir, image_dir  # noqa: E402
 from tsuki.script import (AllScr, AssetResolver, Command, ExprUndefined, LayerTracker,  # noqa: E402
                           command_assets, engine_int, inline_int, marker_hex, obj_expr, obj_split,
@@ -282,9 +283,11 @@ def test_corpus_parse(scr: AllScr, corpus: dict[int, list[Command]]) -> None:
                 unhandled[c.name] += 1
     assert total == 1_083_168
     assert len(names) == 98
-    assert names["WKST"] == 487_857 and names["ZM"] == 42_590 and names["STCH"] == 54_494
+    alt = alternate_scripts()
+    assert names["WKST"] == (487_855 if alt else 487_857) and names["ZM"] == (42_589 if alt else 42_590)
+    assert names["STCH"] == 54_494
     assert names["JUMP"] == 1_741 and names["VPLY"] == 16_689
-    assert unhandled == {"SNX4": 8758, "FANX": 2741, "IFP4": 203, "DMMY": 71, "STQK": 3, "NOP_": 1}
+    assert unhandled == {"SNX4": 8758, "FANX": 2741, "IFP4": 203, "DMMY": 75 if alt else 71, "STQK": 3, "NOP_": 1}
     assert names["RTM2"] == 1 and names["RTMN"] == 1
 
 

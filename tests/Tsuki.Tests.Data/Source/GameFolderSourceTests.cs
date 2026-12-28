@@ -40,7 +40,9 @@ public sealed class GameFolderSourceTests(ITestOutputHelper output)
             watch.Stop();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             output.WriteLine($"Open: {watch.Elapsed.TotalMilliseconds:F1} ms, {allocated:N0} bytes allocated (eboot.bin 12.7 MB, 5 .nam tables, SHA-256 of the eboot)");
-            Assert.True(source.Build.IsAnalysedBuild);
+            Assert.Equal(FixtureRevision.IsOfficial, source.Build.IsAnalysedBuild);
+            Assert.Same(FixtureRevision.ExpectedBuild, source.Identity.Known);
+            Assert.True(source.HasSupportedLayout);
             Assert.Equal(14_744, source.Catalog.Images.Count);
             Assert.Equal(134, source.Tables.Movies.Count);
             Assert.True(allocated < 128L * 1024 * 1024, $"opening allocated {allocated:N0} bytes");

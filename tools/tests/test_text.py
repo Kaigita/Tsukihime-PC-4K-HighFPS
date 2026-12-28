@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from oracle.revisions import alternate_scripts, alternate_text  # noqa: E402
 from tsuki import image_dir, text_refs  # noqa: E402
 from tsuki.text import (  # noqa: E402
     CHOICE_NUMBER_BASE, CHOICE_NUMBER_OVERFLOW, COLOR_RGB565, ENGINE_EXPAND_MAX, ICON_NAMES, LANGS,
@@ -261,7 +262,10 @@ def test_real_counts_and_validation(st: ScriptText) -> None:
         assert len(t.offsets) + st.end_marks[lg] == 43972     # N offsets, size, size, 0xFFFFFFFF
         assert st.end_marks[lg] == 1
     assert st.validate() == []
-    assert len(st.table("ja").blob) == 3410336 and len(st.table("en").blob) == 2724070
+    if alternate_text():
+        assert [len(st.table(lg).blob) for lg in LANGS] == [3410420, 2724171, 2638316, 2729029, 219845]
+    else:
+        assert len(st.table("ja").blob) == 3410336 and len(st.table("en").blob) == 2724070
 
 
 @needs_game
@@ -332,7 +336,9 @@ def test_real_choice_numbers(st: ScriptText) -> None:
 def test_real_script_refs(st: ScriptText, cmds: list[text_refs.TextCommand]) -> None:
     idx = text_refs.ref_index(cmds)
     assert len(cmds) == 44109
-    assert Counter(c.op for c in cmds) == Counter({"ZM": 42590, "SELR": 824, "MSAD": 678, "ZD": 17})
+    alt = alternate_scripts()
+    assert Counter(c.op for c in cmds) == Counter(
+        {"ZM": 42589 if alt else 42590, "SELR": 824, "MSAD": 678, "ZD": 18 if alt else 17})
     assert sum(len(c.refs) for c in cmds) == 43930
     assert len(idx) == 43902 and max(idx) == 43958
     first = next(c for c in cmds if c.name == "00_02" and c.refs)
@@ -378,12 +384,15 @@ def test_real_expanded_lengths(st: ScriptText, cmds: list[text_refs.TextCommand]
 @needs_game
 def test_real_combined_messages_and_zd(st: ScriptText, cmds: list[text_refs.TextCommand]) -> None:
     groups = text_refs.message_groups(cmds)
-    assert len(groups) == 42590 and max(len(g) for g in groups) == 12
+    alt = alternate_scripts()
+    assert len(groups) == (42589 if alt else 42590) and max(len(g) for g in groups) == 12
     longest = {lg: max(len(st.expand_bytes("".join(c.message for c in g), lg)) for g in groups)
                for lg in ("ja", "en")}
     assert longest == {"ja": 669, "en": 547} and longest["ja"] < ENGINE_EXPAND_MAX
-    assert text_refs.zd_only_ids(cmds) == [7695, 7927, 8662, 8663, 8736, 8737, 8749, 8761, 8912,
-                                           9036, 9308, 10483, 10484]
+    expected = [7695, 7927, 8662, 8663, 8736, 8737, 8749, 8761, 8912, 9036, 9308, 10483, 10484]
+    if alt:
+        expected.insert(8, 8773)
+    assert text_refs.zd_only_ids(cmds) == expected
 
 
 @needs_game

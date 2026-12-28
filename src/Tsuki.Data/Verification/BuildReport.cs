@@ -27,7 +27,7 @@ public enum BuildFailure
     /// <summary>eboot.bin has another size than the analysed build.</summary>
     EbootSizeMismatch,
 
-    /// <summary>eboot.bin has another SHA-256 than the analysed build (RR 3.3 item 1).</summary>
+    /// <summary>eboot.bin does not match a known size and SHA-256 (RR 3.3 item 1).</summary>
     EbootHashMismatch,
 
     /// <summary>A structural probe of RR 3.3 item 2 failed.</summary>
@@ -111,7 +111,7 @@ public sealed class BuildReport
 
     /// <summary>
     /// True when the game can be played from this copy (package K25): every check passed except, at most, the identity of the eboot (its size and hash are not the
-    /// verified build's), and the tables were located by content. <see cref="Accepted"/> stays the strict word: the verified build, complete.
+    /// verified build's), and the tables were located by content. <see cref="Accepted"/> additionally requires a supported fingerprint, matching tables and all counts.
     /// </summary>
     public bool Usable => Info is not null && Failures.All(f => f.Failure is BuildFailure.EbootSizeMismatch or BuildFailure.EbootHashMismatch);
 
@@ -127,7 +127,7 @@ public sealed class BuildReport
     /// <summary>The counts that were read.</summary>
     public BuildCounts Counts { get; }
 
-    /// <summary>True when every check passed outright: the folder is the verified build, complete, and every address in the documents applies.</summary>
+    /// <summary>Every check passed outright for a supported eboot and complete data. Use Info.IsAnalysedBuild for the original digest only.</summary>
     public bool Accepted => Checks.All(c => c.Status == CheckStatus.Pass);
 
     /// <summary>The checks that are notes (another build's values).</summary>

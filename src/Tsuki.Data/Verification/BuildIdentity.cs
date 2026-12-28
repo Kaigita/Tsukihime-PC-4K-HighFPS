@@ -1,5 +1,5 @@
 // Which build of the game a dump is (package K25): the title id, version and content id of sce_sys/param.sfo, the eboot's size and SHA-256 against the small table of
-// known builds, and the languages the data actually carries (script text, glyph pages, UI sheets, movies). The verified build is the only one the port was played on;
+// known builds, and the languages the data actually carries (script text, glyph pages, UI sheets, movies). The original reference and the supported variant remain distinct;
 // another eboot of the same release and an unknown build are told apart so that the launcher, the log and a bug report can say what the player has.
 using System.Globalization;
 using System.Security.Cryptography;
@@ -15,7 +15,7 @@ namespace Tsuki.Data.Verification;
 /// <summary>How well a dump matches what the port knows.</summary>
 public enum BuildMatch
 {
-    /// <summary>The eboot is one the port was verified on: every address of the documents applies.</summary>
+    /// <summary>The eboot exactly matches a registered size and digest. Table verification is a separate check.</summary>
     Verified,
 
     /// <summary>The eboot is another one of a known release (same title id); its tables are located by content.</summary>
@@ -36,7 +36,7 @@ public enum BuildMatch
 /// <param name="Status">How far it was checked: "played end to end" or "tables byte-identical to the verified eboot".</param>
 public sealed record KnownBuild(string Name, string TitleId, string AppVersion, string Region, string Languages, long EbootSize, string EbootSha256, string Status);
 
-/// <summary>The builds the port knows. Only the first is verified; the others are recorded because their tables were checked against it.</summary>
+/// <summary>Known binaries. The primary reference and the supported 1.01 variant retain separate identities.</summary>
 public static class KnownBuilds
 {
     /// <summary>The verified build: the analysed eboot of docs/RUNTIME_REQUIREMENTS.md 3.3.</summary>
@@ -44,15 +44,14 @@ public static class KnownBuilds
         "CUSA47999 01.01 (official 1.01 update eboot)", "CUSA47999", "01.01", "Asia", "ja en zc zt", BuildInfo.AnalysedEbootSize, BuildInfo.AnalysedEbootSha256,
         "played end to end; every address of the documents applies");
 
+    /// <summary>A second exact 1.01 fingerprint. Check its tables by content before accepting the layout.</summary>
+    public static KnownBuild Backport { get; } = new(
+        "CUSA47999 01.01 (1.01 eboot of the 5.05 / 6.72 / 7.xx backport)", "CUSA47999", "01.01", "Asia", "ja en zc zt", 12_767_802,
+        "9e74a735fb794c7aa42e798768eb89c52a81cadf9f2585dd287aff87116a02e4",
+        "418 bytes differ from the verified eboot (the SDK version words and six code patches); every table is byte-identical and found at the same address");
+
     /// <summary>Every known build, the verified one first.</summary>
-    public static IReadOnlyList<KnownBuild> All { get; } =
-    [
-        Verified,
-        new(
-            "CUSA47999 01.01 (1.01 eboot of the 5.05 / 6.72 / 7.xx backport)", "CUSA47999", "01.01", "Asia", "ja en zc zt", 12_767_802,
-            "9e74a735fb794c7aa42e798768eb89c52a81cadf9f2585dd287aff87116a02e4",
-            "418 bytes differ from the verified eboot (the SDK version words and six code patches); every table is byte-identical and found at the same address"),
-    ];
+    public static IReadOnlyList<KnownBuild> All { get; } = Array.AsReadOnly(new[] { Verified, Backport });
 
     /// <summary>The known build with this eboot, or null.</summary>
     public static KnownBuild? Find(long ebootSize, string ebootSha256) =>
@@ -110,6 +109,20 @@ public sealed class BuildIdentity
 
     /// <summary>Verified, another eboot of a known release, or unknown.</summary>
     public BuildMatch Match { get; }
+
+    /// <summary>Supported by the strict tools. A matching title, version string or file size alone never suffices.</summary>
+    public bool HasSupportedLayout(LocateResult? located)
+    {
+        if (Known == KnownBuilds.Verified && located is null)
+        {
+            return true;
+        }
+
+        return (Known == KnownBuilds.Backport || Known == KnownBuilds.Verified) &&
+            located?.Layout is { } layout &&
+            layout.Addresses().SequenceEqual(EbootLayout.Analysed.Addresses()) &&
+            layout.Counts().SequenceEqual(EbootLayout.Analysed.Counts());
+    }
 
     /// <summary>The languages whose script text is real (not the U+3000 placeholder of the Korean slot).</summary>
     public IReadOnlyList<Language> TextLanguages { get; }
