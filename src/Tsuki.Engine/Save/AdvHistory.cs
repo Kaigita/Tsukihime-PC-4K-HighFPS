@@ -62,6 +62,8 @@ public sealed partial class AdvHistory
     }
 
     private readonly HistoryRecord?[] _ring = new HistoryRecord?[RingCount];
+    // The port keeps expanded UTF-8 in the fixed-size field. Only long messages need a session-local copy.
+    private readonly byte[]?[] _longMessages = new byte[RingCount][];
     private readonly HistoryRecord?[] _stack = new HistoryRecord?[SceneStackCount];
 
     /// <summary>Creates an empty history (equal to the state after the PS4 ring clear at boot).</summary>
@@ -156,6 +158,7 @@ public sealed partial class AdvHistory
     /// <param name="live">When given, its message buffer's first byte (RAM 0x174D9B0) is cleared.</param>
     public void Clear(AdvLiveState? live = null)
     {
+        Array.Clear(_longMessages);
         for (int i = 0; i < RingCount; i++)
         {
             if (_ring[i] is { } r)
@@ -213,6 +216,7 @@ public sealed partial class AdvHistory
 
         int k = Next;
         HistoryRecord rec = Record(k);
+        _longMessages[k] = null;
         live.RestoredFromHistory = 0;
         Cur = k;
         RewindCursor = k;
@@ -339,9 +343,21 @@ public sealed partial class AdvHistory
     /// <param name="text">The text (at most 0xF8 bytes are kept; the rest of the 0xFA bytes is zeroed).</param>
     public void SetNewestMessageText(ReadOnlySpan<byte> text)
     {
+        const int capacity = 0xF8;
         Span<byte> dst = Newest.MessageText;
         dst.Clear();
-        text[..Math.Min(text.Length, 0xF8)].CopyTo(dst);
+        text[..Math.Min(text.Length, capacity)].CopyTo(dst);
+        _longMessages[Cur] = text.Length > capacity ? text.ToArray() : null;
+    }
+
+    /// <summary>The backlog needs the entire line for layout, including the pen position for a following @x.
+    /// The extra bytes stay in memory only. Saves, rewind and the scene stack retain the original record format.</summary>
+    public ReadOnlySpan<byte> BacklogText(int index)
+    {
+        HistoryRecord record = Record(index);
+        ReadOnlySpan<byte> text = _longMessages[index] is { } full ? full : record.MessageText;
+        int nul = text.IndexOf((byte)0);
+        return nul >= 0 ? text[..nul] : text;
     }
 
     /// <summary>

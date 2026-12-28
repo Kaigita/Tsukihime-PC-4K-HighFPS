@@ -56,25 +56,58 @@ public static class CompositorShaders
         uniform sampler2D u_mask;      // the offscreen mask target of QuadFx.Mask (unit 2), read at the pixel's position
         uniform vec4 u_fx;             // (haze enabled, mask enabled, blur enabled, held: QuadFx.Held)
         uniform vec4 u_blur;           // QuadPass.Blur: (du, dv, sigma, n)
+        uniform vec4 u_cell;           // atlas UV bounds, all zero for non-atlas draws
+        uniform int u_sampling;        // 0 hardware, 1 tiled art, 2 glyph coverage, 3 sprites / film
+        uniform int u_blend;           // BlendStates index, or -1 on floating point targets
         uniform vec4 u_hazeA;          // STRA haze, x: (amplitude, waves, phase, v offset)
         uniform vec4 u_hazeB;          // y: (amplitude, waves, phase, v scale)
         in vec2 v_uv;
         in vec4 v_color;
         layout(location = 0) out vec4 o_color;
 
-        // The MRT0 colour export of the PS4 (compositing.md 2.6, compose.export_mrt0): NaN -> 0, clamp to
-        // [0, 1], then IEEE binary16 rounded toward zero (v_cvt_pkrtz_f16_f32 + exp mrt0 compr). Done here
-        // explicitly so the result does not depend on how a driver converts the float32 output for an
-        // RGBA8 target: some (AMD) export through fp16 RTZ themselves, others convert float32 straight to
-        // UNORM8, which is compose "f32". The values returned are exact fp16 values, so a driver's own fp16
-        // export leaves them unchanged. NaN is found from the bits (no reliance on isnan under fast math).
+        // Some drivers round fractional UNORM levels during fixed-function blending.
+        // Keep the source at fp16 RTZ precision through blending, then round exactly once.
+        // The colour effect and the blend stage share one destination read.
+        vec4 backdropPixel;
+        vec4 blendUnorm(vec4 s)
+        {
+            if (u_blend == 0) return s;
+        #if MODE >= 1 && MODE <= 25
+            vec4 d = backdropPixel;
+        #else
+            vec4 d = texelFetch(u_backdrop, ivec2(gl_FragCoord.xy), 0);
+        #endif
+            switch (u_blend)
+            {
+                case 2: return s * s.a + d;
+                case 3: return d * (1.0 - s.a) + vec4(0.0, 0.0, 0.0, s.a * s.a);
+                case 4: return vec4(d.rgb, s.a);
+                case 5: return vec4(d.rgb, min(s.a, d.a));
+                case 6: return vec4(s.rgb * d.a + d.rgb * (1.0 - d.a), d.a);
+                case 7: return vec4(s.rgb * d.a + d.rgb, d.a);
+                case 8: return s * s.a - d;
+                case 9: return vec4(s.rgb * (1.0 - d.rgb), d.a);
+                case 10: return vec4(d.rgb, 0.0);
+                case 11: return vec4(d.rgb, max(s.a, d.a));
+                case 12: return vec4(d.rgb, s.a * s.a);
+                case 13: return s * vec4(d.aaa, s.a) + d * (1.0 - d.a);
+                case 128: return vec4(d.rgb, d.a * s.a);
+                default: return s * s.a + d * (1.0 - s.a);
+            }
+        }
+
+        // PS4 MRT0 (compositing.md 2.6, compose.export_mrt0): map NaN to 0, clamp, truncate
+        // to binary16. Float attachments retain this value for hardware blending. RGBA8
+        // uses the same blend equations and to_u8 rounding as the reference compositor.
         vec4 exportMrt0(vec4 x)
         {
             bvec4 isNan = greaterThan(floatBitsToUint(x) & uvec4(0x7FFFFFFFu), uvec4(0x7F800000u));
             x = clamp(mix(x, vec4(0.0), isNan), 0.0, 1.0);
             vec4 normal = uintBitsToFloat(floatBitsToUint(x) & uvec4(0xFFFFE000u));   // drop 13 of 23 mantissa bits
             vec4 subnormal = floor(x * 16777216.0) * (1.0 / 16777216.0);             // fp16 subnormal step 2^-24
-            return mix(normal, subnormal, lessThan(x, vec4(6.103515625e-05)));       // below 2^-14
+            vec4 src = mix(normal, subnormal, lessThan(x, vec4(6.103515625e-05)));   // below 2^-14
+            if (u_blend < 0) return src;
+            return roundEven(clamp(blendUnorm(src), 0.0, 1.0) * 255.0) / 255.0;
         }
 
         // The STRA haze (layers.md 4.2; knife shader.wgsl haze_uv): two waves along the picture's v axis displace the texture coordinates.
@@ -110,6 +143,130 @@ public static class CompositorShaders
             return acc / sum;
         }
 
+        #if MODE == 0
+        // Cubic Hermite weights, with centered finite differences for the tangents.
+        vec4 cubic(float t)
+        {
+            float a = 1.0 - t;
+            float l = -0.5 * t * a * a;
+            float r = -0.5 * a * t * t;
+            return vec4(l, a - 2.0*l + r, t - 2.0*r + l, r);
+        }
+
+        vec4 associated(ivec2 p, ivec2 lo, ivec2 hi)
+        {
+            vec4 s = texelFetch(u_tex, clamp(p, lo, hi), 0);
+            // The straight-alpha compositor expects the original colour even at
+            // zero alpha for replace draws. Only associate source-over draws.
+            if (u_blend == 1) s.rgb *= s.a;
+            return s;
+        }
+
+        vec4 recover(vec4 s, vec4 base)
+        {
+            if (u_blend == 1)
+                s.rgb = s.a > 0.001 ? clamp(s.rgb / s.a, 0.0, 1.0) : base.rgb;
+            return s;
+        }
+
+        // Hardware bilinear filtering interpolates straight RGB and alpha
+        // independently. Associating the result is too late: even a fully
+        // transparent neighbour has already donated its colour. Opaque taps
+        // and replace draws keep the original hardware path.
+        vec4 linearTap(vec2 uv, vec4 sample0, vec2 extent, ivec2 lo, ivec2 hi)
+        {
+            if (u_blend != 1) return sample0;
+            if (sample0.a <= 0.0) return vec4(0.0);
+            if (sample0.a >= 1.0) return sample0;
+
+            vec2 xy = uv * extent - 0.5;
+            ivec2 p = ivec2(floor(xy));
+            vec2 f = fract(xy);
+            vec4 top = mix(associated(p, lo, hi), associated(p + ivec2(1, 0), lo, hi), f.x);
+            vec4 bottom = mix(associated(p + ivec2(0, 1), lo, hi), associated(p + ivec2(1, 1), lo, hi), f.x);
+            return mix(top, bottom, f.y);
+        }
+
+        vec4 reconstruct(vec2 uv)
+        {
+            vec4 base = texture(u_tex, uv);
+            if (u_sampling == 0) return base;
+            ivec2 size = textureSize(u_tex, 0);
+            vec2 extent = vec2(size);
+            // Evaluate footprint before clamping the coordinates to the atlas cell.
+            vec2 dx = dFdx(v_uv) * extent;
+            vec2 dy = dFdy(v_uv) * extent;
+            float scale = max(length(dx), length(dy));
+            ivec2 lo = ivec2(0), hi = size - 1;
+            if (u_cell.z > u_cell.x && u_cell.w > u_cell.y)
+            {
+                lo = clamp(ivec2(floor(u_cell.xy * extent + 0.5)), lo, hi);
+                hi = clamp(ivec2(ceil(u_cell.zw * extent - 0.5)) - 1, lo, hi);
+            }
+
+            // Four bilinear footprint samples for reduction. A wider footprint
+            // uses a 4x4 grid. Clamp every tap to this cell, including mirrors.
+            if (scale > 1.03)
+            {
+                vec2 low = (vec2(lo) + 0.5) / extent;
+                vec2 high = (vec2(hi) + 0.5) / extent;
+                int n = scale > 2.5 ? 4 : 2;
+                vec4 acc = vec4(0.0);
+                for (int j = 0; j < n; ++j)
+                for (int i = 0; i < n; ++i)
+                {
+                    vec2 k = (vec2(i, j) + 0.5) / float(n) - 0.5;
+                    vec2 q = clamp(v_uv + (dx * k.x + dy * k.y) / extent, low, high);
+                    acc += linearTap(q, textureLod(u_tex, q, 0.0), extent, lo, hi);
+                }
+                return recover(acc / float(n*n), base);
+            }
+            if (scale > 0.995) return recover(linearTap(uv, base, extent, lo, hi), base);
+
+            vec2 xy = uv * extent - 0.5;
+            ivec2 p = ivec2(floor(xy));
+            vec2 f = fract(xy);
+            vec4 wx = cubic(f.x), wy = cubic(f.y);
+            vec4 s = vec4(0.0), mn = vec4(1.0), mx = vec4(0.0);
+            for (int j = 0; j < 4; ++j)
+            {
+                vec4 row = vec4(0.0);
+                for (int i = 0; i < 4; ++i)
+                {
+                    vec4 t = associated(p + ivec2(i - 1, j - 1), lo, hi);
+                    row += t * wx[i];
+                    if (i >= 1 && i <= 2 && j >= 1 && j <= 2)
+                    {
+                        mn = min(mn, t);
+                        mx = max(mx, t);
+                    }
+                }
+                s += row * wy[j];
+            }
+
+            // Bound negative lobes to the four source neighbours, then unassociate.
+            s = recover(clamp(s, mn, mx), base);
+            if (u_sampling == 2)
+            {
+                // The original ink's half-coverage contour is implicit in the
+                // bicubic surface. Integrate its local tangent over an output pixel.
+                // Leave fine strokes, flat tones and the outline's interior intact.
+                float width = clamp(length(vec2(dFdx(s.a), dFdy(s.a))), 0.64, 1.0);
+                float coverage = clamp((s.a - 0.5) / width + 0.5, 0.0, 1.0);
+                float edge = smoothstep(0.40, 0.76, mx.a - mn.a);
+                s.a = mix(s.a, clamp(coverage, mn.a, mx.a), edge * 0.64);
+            }
+            if (u_sampling == 1)
+            {
+                // A tile may only have a single duplicated texel around its edges.
+                // Blend back at that border so adjacent tiles yield identical seams.
+                vec2 edge = min(xy, extent - 1.0 - xy);
+                s = mix(base, s, smoothstep(0.5, 1.5, min(edge.x, edge.y)));
+            }
+            return s;
+        }
+        #endif
+
         void main()
         {
             vec4 C = v_color;
@@ -119,9 +276,17 @@ public static class CompositorShaders
             }
 
             vec2 uv = hazeUv(v_uv);
+            // At 2x the outermost sample lands a quarter texel from the boundary.
+            // Bilinear taps must never pick up the adjacent glyph or button.
+            if (u_cell.z > u_cell.x && u_cell.w > u_cell.y)
+            {
+                vec2 inset = 0.5 * min(u_cell.zw - u_cell.xy, 1.0 / vec2(textureSize(u_tex, 0)));
+                vec2 mid = (u_cell.xy + u_cell.zw) * 0.5;
+                uv = clamp(uv, min(mid, u_cell.xy + inset), max(mid, u_cell.zw - inset));
+            }
             vec4 r;
         #if MODE == 0
-            r = (u_fx.z > 0.5 ? blurTaps(uv) : texture(u_tex, uv)) * C;
+            r = (u_fx.z > 0.5 ? blurTaps(uv) : reconstruct(uv)) * C;
         #elif MODE == 100
             r = C;
         #elif MODE == 101
@@ -131,7 +296,8 @@ public static class CompositorShaders
             r = C * f;
         #else
             vec4 S = texture(u_tex, uv);
-            vec4 D = texelFetch(u_backdrop, ivec2(gl_FragCoord.xy), 0);
+            backdropPixel = texelFetch(u_backdrop, ivec2(gl_FragCoord.xy), 0);
+            vec4 D = backdropPixel;
             vec3 s = S.rgb;
             vec3 d = D.rgb;
             float ca = C.a;
@@ -265,7 +431,10 @@ public static class CompositorShaders
 /// <param name="HazeA">Location of <c>u_hazeA</c>.</param>
 /// <param name="HazeB">Location of <c>u_hazeB</c>.</param>
 /// <param name="Blur">Location of <c>u_blur</c> (mode 0 only).</param>
-public sealed record CompositorProgram(int Mode, ShaderProgram Program, int Viewport, int Params, int Fx = -1, int HazeA = -1, int HazeB = -1, int Blur = -1);
+/// <param name="Cell">Location of <c>u_cell</c>, or -1 for solid geometry.</param>
+/// <param name="Blend">Location of <c>u_blend</c> for UNORM8 blending.</param>
+/// <param name="Sampling">Location of <c>u_sampling</c> for normal textured geometry.</param>
+public sealed record CompositorProgram(int Mode, ShaderProgram Program, int Viewport, int Params, int Fx = -1, int HazeA = -1, int HazeB = -1, int Blur = -1, int Cell = -1, int Blend = -1, int Sampling = -1);
 
 /// <summary>The 27 compositor programs of one GLSL dialect, compiled once per context.</summary>
 public sealed class CompositorProgramSet : IDisposable
@@ -302,7 +471,8 @@ public sealed class CompositorProgramSet : IDisposable
 
                 _programs[mode] = new CompositorProgram(
                     mode, p, gl.GetUniformLocation(h, "u_viewport"), gl.GetUniformLocation(h, "u_params"),
-                    gl.GetUniformLocation(h, "u_fx"), gl.GetUniformLocation(h, "u_hazeA"), gl.GetUniformLocation(h, "u_hazeB"), gl.GetUniformLocation(h, "u_blur"));
+                    gl.GetUniformLocation(h, "u_fx"), gl.GetUniformLocation(h, "u_hazeA"), gl.GetUniformLocation(h, "u_hazeB"), gl.GetUniformLocation(h, "u_blur"),
+                    gl.GetUniformLocation(h, "u_cell"), gl.GetUniformLocation(h, "u_blend"), gl.GetUniformLocation(h, "u_sampling"));
             }
         }
         catch

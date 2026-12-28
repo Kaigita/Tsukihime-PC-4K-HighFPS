@@ -92,6 +92,39 @@ public static class SystemInfo
         return result;
     }
 
+    /// <summary>Read the nominal frequency of the game's selected display, falling back to the primary one.</summary>
+    public static int? ScreenHz(int left, int top)
+    {
+        string? device = null;
+        bool Callback(nint monitor, nint hdc, nint rect, nint data)
+        {
+            var info = new MonitorInfoEx { Size = Marshal.SizeOf<MonitorInfoEx>() };
+            if (GetMonitorInfo(monitor, ref info) && info.Monitor.Left == left && info.Monitor.Top == top)
+            {
+                device = info.Device;
+                return false;
+            }
+
+            return true;
+        }
+
+        EnumDisplayMonitors(0, 0, Callback, 0);
+        var mode = new DisplayMode { Size = (ushort)Marshal.SizeOf<DisplayMode>() };
+        return EnumDisplaySettings(device, -1, ref mode) && mode.Frequency is > 1 and <= 2000 ? mode.Frequency : null;
+    }
+
+    // Only the fixed dmSize and dmDisplayFrequency fields of the Windows DEVMODEW buffer are needed.
+    [StructLayout(LayoutKind.Explicit, Size = 220)]
+    private struct DisplayMode
+    {
+        [FieldOffset(68)] public ushort Size;
+        [FieldOffset(184)] public int Frequency;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplaySettings(string? device, int modeNumber, ref DisplayMode mode);
+
     private static string FriendlyName(string device)
     {
         var d = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };

@@ -385,13 +385,33 @@ internal static class UiPrompts
     public const float ControlRowsBottom = 846f;
 
     /// <summary>The prompt of controls row <paramref name="row"/> (0..11, top to bottom) in a style other than PlayStation: the keys, or the Xbox buttons.</summary>
-    public static PromptItem[] ControlRow(int row, PromptStyle style)
+    public static IReadOnlyList<PromptItem> ControlRow(int row, PromptStyle style)
+    {
+        if ((uint)row >= 12)
+        {
+            return BuildControlRow(row, style);
+        }
+
+        return style == PromptStyle.Xbox ? Rows.Xbox[row] : Rows.Keyboard[row];
+    }
+
+    // These bindings contain no localized text, focus state or geometry.
+    private static class Rows
+    {
+        internal static readonly PromptItem[][] Xbox = Make(PromptStyle.Xbox);
+        internal static readonly PromptItem[][] Keyboard = Make(PromptStyle.Keyboard);
+
+        private static PromptItem[][] Make(PromptStyle style) =>
+            [.. Enumerable.Range(0, 12).Select(row => BuildControlRow(row, style))];
+    }
+
+    private static PromptItem[] BuildControlRow(int row, PromptStyle style)
     {
         if (style == PromptStyle.Xbox)
         {
             // the pad's positions: south decides, east cancels; the picture's rows: confirm, cancel, system menu, log, control panel (up), advance (down), skip (R1),
             // auto (L1), fast-forward (R2), rewind (L2), scroll (left stick), quicksave (OPTIONS)
-            int[] cells = [PromptBindings.CellEast, PromptBindings.CellSouth, PromptBindings.CellWest, PromptBindings.CellNorth, 3, 4, 17, 16, 20, 19, PromptBindings.CellLeftStick, 22];
+            ReadOnlySpan<int> cells = [PromptBindings.CellEast, PromptBindings.CellSouth, PromptBindings.CellWest, PromptBindings.CellNorth, 3, 4, 17, 16, 20, 19, PromptBindings.CellLeftStick, 22];
             return PromptBindings.Xbox(cells[Math.Clamp(row, 0, 11)]);
         }
 

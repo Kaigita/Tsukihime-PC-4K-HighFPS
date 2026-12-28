@@ -157,7 +157,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
     private const int OpacityStep = 5;
 
     private readonly float[] _target = new float[3];
-    private readonly float[][] _preview = [[0f, 0f, 0f], [0f, 0f, 0f]];
+    private readonly TextPreview[] _preview = new TextPreview[2];
     private IReadOnlyList<(int Row, int Face, int Name)> _voiceRows = [];
     private int _tab;
     private int _nextTab = -1;
@@ -466,6 +466,44 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
     /// <summary>The controls of the open tab at the current scroll.</summary>
     public List<(Ctl Ctl, float X, float Y)> Layout => LayoutAt(_scroll);
 
+    // Keep the public layout as an independent snapshot. Pointer hit tests,
+    // navigation and painting can share geometry until its inputs change.
+    private readonly record struct LayoutKey(int Tab, float Scroll, Language Language, int Languages, int Sizes,
+        bool Port, IReadOnlyList<(int Row, int Face, int Name)> Voices);
+
+    private LayoutKey _layoutKey;
+    private List<(Ctl Ctl, float X, float Y)>? _layout;
+    private List<List<int>>? _grid;
+
+    private List<(Ctl Ctl, float X, float Y)> CurrentLayout
+    {
+        get
+        {
+            int languages = 0;
+            if (_tab == 0)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (LanguageAvailable(i))
+                    {
+                        languages |= 1 << i;
+                    }
+                }
+            }
+
+            var key = new LayoutKey(_tab, _scroll, Ctx.Language, languages, _tab == 0 ? Display?.SizeChoices.Count ?? -1 : -1,
+                Port is not null, _voiceRows);
+            if (_layout is null || _layoutKey != key)
+            {
+                _layout = LayoutAt(_scroll);
+                _grid = null;
+                _layoutKey = key;
+            }
+
+            return _layout;
+        }
+    }
+
     /// <summary>The hit rectangle of a control placed at (<paramref name="x"/>, <paramref name="y"/>) (knife <c>conf_rect</c>).</summary>
     public RectF HitRect(Ctl c, float x, float y)
     {
@@ -574,9 +612,17 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
 
     private void SetSlider(int i, float value)
     {
-        (_, float max, _) = Slider(i);
+        (float current, float max, _) = Slider(i);
         ushort v = (ushort)Math.Clamp((int)MathF.Round(value), 0, (int)max);
         ConfigBlock c = Cfg;
+        // Imported profiles may store different music and movie gains. The music
+        // control normalizes both, even when the user presses + at the upper bound.
+        bool syncMovie = _tab != 0 && i == 0 && c.MusicVolumeCopy != v;
+        if (v == current && !syncMovie)
+        {
+            return;
+        }
+
         ConfigChange kind = ConfigChange.Setting;
         switch (_tab, i)
         {
@@ -1070,6 +1116,11 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
 
     private List<List<int>> Rows(List<(Ctl Ctl, float X, float Y)> layout)
     {
+        if (ReferenceEquals(layout, _layout) && _grid is not null)
+        {
+            return _grid;
+        }
+
         int At(Ctl c) => layout.FindIndex(t => t.Ctl == c);
         List<int> Row(params Ctl[] cs) => [.. cs.Select(At).Where(i => i >= 0)];
         var rows = new List<List<int>>();
@@ -1146,6 +1197,11 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
         else if (_tab == 2)
         {
             rows.Add(Row(new Ctl(CtlKind.Prompt, 0), new Ctl(CtlKind.Prompt, 1), new Ctl(CtlKind.Prompt, 2), new Ctl(CtlKind.Prompt, 3)));
+        }
+
+        if (ReferenceEquals(layout, _layout))
+        {
+            _grid = rows;
         }
 
         return rows;
@@ -1369,7 +1425,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
             return;
         }
 
-        List<(Ctl Ctl, float X, float Y)> layout = Layout;
+        List<(Ctl Ctl, float X, float Y)> layout = CurrentLayout;
         if (input.L1 || input.R1)
         {
             SwitchTab((_tab + (input.R1 ? 1 : 2)) % 3);
@@ -1641,35 +1697,42 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
     private void StepPreview()
     {
         float hold = Cfg.AutoModeWait * 60f / 1000f;
-        for (int k = 0; k < 2; k++)
+        _preview[0].Step(Cfg.UnseenTextSpeed, hold);
+        _preview[1].Step(Cfg.SeenTextSpeed, hold);
+    }
+
+    internal struct TextPreview
+    {
+        internal float Revealed { get; private set; }
+        internal float Opaque { get; private set; }
+        private float _held;
+        private bool _instant;
+
+        internal void Step(float ms, float hold)
         {
-            float ms = k == 0 ? Cfg.UnseenTextSpeed : Cfg.SeenTextSpeed;
-            float[] s = _preview[k];
-            float speed = ms < 1f ? 768f : 16.667f / ms;
-            float edge = speed >= 768f ? 0f : speed * MathF.Min((ms * 0.1f) / 35f, 0.5f) * 60f;
-            bool full;
-            if (speed >= 768f)
+            // Restarting an instantaneous sample left its box empty for one tick
+            // every auto-advance interval. Only progressive text has a reveal cycle.
+            if (ms < 1f)
             {
-                s[0] = 768f;
-                s[1] = 768f;
-                full = true;
-            }
-            else
-            {
-                s[0] = MathF.Min(s[0] + speed, 768f);
-                s[1] = MathF.Max(s[1], s[0] - edge);
-                full = s[1] >= 10f;
+                _instant = true;
+                Revealed = Opaque = 768f;
+                _held = 0f;
+                return;
             }
 
-            if (full)
+            if (_instant)
             {
-                s[2] += 1f;
-                if (s[2] > hold)
-                {
-                    s[0] = 0f;
-                    s[1] = 0f;
-                    s[2] = 0f;
-                }
+                _instant = false;
+                Revealed = Opaque = 0f;
+            }
+
+            float speed = 16.667f / ms;
+            float edge = speed * MathF.Min((ms * 0.1f) / 35f, 0.5f) * 60f;
+            Revealed = MathF.Min(Revealed + speed, 768f);
+            Opaque = MathF.Max(Opaque, Revealed - edge);
+            if (Opaque >= 10f && ++_held > hold)
+            {
+                Revealed = Opaque = _held = 0f;
             }
         }
     }
@@ -1682,7 +1745,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
         using UiPainter.AlphaScope scope = p.WithAlpha(Fade);
         p.Sprite(UiSheets.ConfPanel, new RectF(0, 0, 1560, 1080), new RectF(360, 0, 1560, 1080));
         p.Sprite(UiSheets.ConfHeader, new RectF(0, 0, 1416, 72), new RectF(400, 96, 1416, 72));
-        List<(Ctl Ctl, float X, float Y)> layout = Layout;
+        List<(Ctl Ctl, float X, float Y)> layout = CurrentLayout;
         using (p.WithClip(View))
         using (p.WithAlpha(_content))
         {
@@ -1880,7 +1943,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
             Strip(cursor, h);
             for (int row = 0; row < UiPrompts.ControlRowCentres.Length; row++)
             {
-                PromptItem[] items = UiPrompts.ControlRow(row, style);
+                IReadOnlyList<PromptItem> items = UiPrompts.ControlRow(row, style);
                 UiPrompts.Draw(p, items, x + UiPrompts.ControlColumnX, y + UiPrompts.ControlRowCentres[row] + (UiPrompts.CapHeight / 2f), 1f);
             }
         }
@@ -1892,7 +1955,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
     {
         if (_tab == 0)
         {
-            float[] ys = [131.5f, 205.75f, 271.29f, 330.61f];
+            ReadOnlySpan<float> ys = [131.5f, 205.75f, 271.29f, 330.61f];
             for (int i = 0; i < 4; i++)
             {
                 (float x, float y) = U(450f, ys[i]);
@@ -1901,7 +1964,7 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
         }
         else if (_tab == 1)
         {
-            float[] ys = [107.44f, 134.81f, 163.02f];
+            ReadOnlySpan<float> ys = [107.44f, 134.81f, 163.02f];
             for (int i = 0; i < 3; i++)
             {
                 (float x, float y) = U(538.67f, ys[i]);
@@ -1975,12 +2038,12 @@ public sealed class ConfigScreen : UiScreen, ISubMenu
                 continue;
             }
 
-            float[] s = _preview[k];
+            TextPreview s = _preview[k];
             float rowY = k == 0 ? 126.93f : 201.19f;
             (float x, float y) = U(252.333f, rowY);
 
             // smaller glyphs hang from the same top edge; lowering them by half of what they lost keeps them centred in the box as the full-size ones are
-            Ctx.Text.Draw(p, text, style, x / UiMetrics.UnitX, (y + ((1f - scale) * 26f)) / UiMetrics.UnitY, 1f, s[0], s[1]);
+            Ctx.Text.Draw(p, text, style, x / UiMetrics.UnitX, (y + ((1f - scale) * 26f)) / UiMetrics.UnitY, 1f, s.Revealed, s.Opaque);
         }
     }
 

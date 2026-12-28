@@ -31,8 +31,8 @@ public readonly record struct MonitorOrigin(int X, int Y)
 /// <param name="TextWebSocket"><c>text_websocket=</c> (package K23): a WebSocket on 127.0.0.1 broadcasts each new line (off when the key is absent).</param>
 /// <param name="TextWebSocketPort"><c>text_websocket_port=</c> (package K23): the WebSocket's port, 1..65535 (6677 when the key is absent).</param>
 /// <param name="ScreenshotNotice"><c>screenshot_notice=</c> (package K24): the short "Screenshot saved" notice after F12 (on when the key is absent).</param>
-/// <param name="UpdateCheck"><c>update_check=</c> (package K40): the launcher looks for a newer release on GitHub when it starts (on when the key is absent). The game itself never reads it; it only keeps it when it writes the file.</param>
-/// <param name="ArcueidIcon"><c>arcueid_icon=</c> (package K43): the launcher writes Arcueid's face, cut from the player's own game files, into Tsukihime.exe and TsukihimeLauncher.exe (on when the key is absent); off puts the port's crescent back. The game never reads it; it only keeps it when it writes the file.</param>
+/// <param name="UpdateCheck"><c>update_check=</c>: check for upstream releases at startup. The enhanced launcher defaults to off.</param>
+/// <param name="ArcueidIcon"><c>arcueid_icon=</c>: apply or restore the program icons. The enhanced launcher leaves both executables alone when this key is absent.</param>
 /// <param name="TextWebSocketOrigin"><c>text_websocket_origin=</c> (GitHub PR #4): the one browser page's ASCII HTTP or HTTPS origin the WebSocket trusts. Absent means
 /// <see cref="DefaultTextWebSocketOrigin"/>, texthooker-ui's page (v0.1.5 and earlier let every page in). Clients with no Origin, or with the server's own
 /// (<c>http://127.0.0.1:port</c>, <c>http://localhost:port</c>, which native libraries such as Python's websocket-client send), always connect; every other page,
@@ -40,6 +40,9 @@ public readonly record struct MonitorOrigin(int X, int Y)
 /// <param name="RememberedFullscreen"><c>display_mode=</c>: the player's explicit F11 or Config Display Mode choice; absent means no choice was made.</param>
 /// <param name="TrophyNotice"><c>trophy_notice=</c> (v0.1.9): the notice in the game when an achievement is earned (off when the key is absent: <see cref="TrophyNoticeOn"/>). Off only hides the notice: the achievement is still recorded.</param>
 /// <param name="TrophySound"><c>trophy_sound=</c> (v0.1.9): a short chime as an achievement's notice comes in (off when the key is absent: <see cref="TrophySoundOn"/>). It sounds only while the notice is on too.</param>
+/// <param name="Enhance4K">Explicit opt-in to a double-resolution canvas. The window size stays independent.</param>
+/// <param name="HighFrameRate">Explicit opt-in to motion sampling between 60 Hz simulation steps.</param>
+/// <param name="FrameLimit">Remembered high-refresh ceiling. Null follows the screen up to 240 Hz.</param>
 public readonly record struct AppSettingsData(
     PromptSetting Prompts = PromptSetting.Auto,
     bool? Fullscreen = null,
@@ -59,8 +62,33 @@ public readonly record struct AppSettingsData(
     string? TextWebSocketOrigin = null,
     bool? RememberedFullscreen = null,
     bool? TrophyNotice = null,
-    bool? TrophySound = null)
+    bool? TrophySound = null,
+    bool? Enhance4K = null,
+    bool? HighFrameRate = null,
+    int? FrameLimit = null)
 {
+    /// <summary>Only the two exact integer canvas scales are supported.</summary>
+    public int RenderScale => Enhance4K == true ? 2 : 1;
+
+    /// <summary>Smallest whole-number cap above the normal 60 Hz cadence.</summary>
+    public const int MinimumFrameLimit = 61;
+
+    /// <summary>The maximum presentation rate supported by the renderer.</summary>
+    public const int MaximumFrameLimit = 240;
+
+    /// <summary>A missing or unplugged monitor never causes an unbounded presentation loop.</summary>
+    public float LimitRefresh(float hz)
+    {
+        if (!float.IsFinite(hz) || hz <= 1f)
+        {
+            return 60f;
+        }
+
+        int cap = HighFrameRate != true ? 60
+            : FrameLimit is >= MinimumFrameLimit and <= MaximumFrameLimit ? FrameLimit.Value : MaximumFrameLimit;
+        return Math.Min(hz, cap);
+    }
+
     /// <summary>The WebSocket port when the file names none (texthooker-ui's default).</summary>
     public const int DefaultTextWebSocketPort = 6677;
 
@@ -203,6 +231,26 @@ public static class AppSettings
         }
     }
 
+    /// <summary>Shared validation for settings.ini and the editable launcher field.</summary>
+    public static bool TryFrameLimit(string? text, out int? limit)
+    {
+        limit = null;
+        string? value = text?.Trim();
+        if (string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int fps)
+            || fps is < AppSettingsData.MinimumFrameLimit or > AppSettingsData.MaximumFrameLimit)
+        {
+            return false;
+        }
+
+        limit = fps;
+        return true;
+    }
+
     /// <summary>Reads settings from text: lines of <c>key=value</c>, <c>#</c> comments, unknown keys and bad values left at their defaults.</summary>
     public static AppSettingsData Parse(string? text)
     {
@@ -234,6 +282,17 @@ public static class AppSettings
                     break;
                 case "vsync" when TryParseSwitch(value, out bool vsync):
                     data = data with { VSync = vsync };
+                    break;
+                // Old builds wrote render_height=2160 and frame_limit=auto by default. Neither key
+                // implies consent to enable an enhancement. A valid old cap can still be reused.
+                case "enhance_4k" when TryParseSwitch(value, out bool uhd):
+                    data = data with { Enhance4K = uhd };
+                    break;
+                case "high_frame_rate" when TryParseSwitch(value, out bool high):
+                    data = data with { HighFrameRate = high };
+                    break;
+                case "frame_limit" when TryFrameLimit(value, out int? limit):
+                    data = data with { FrameLimit = limit };
                     break;
                 case "window" when TryParseWindow(value, out int w, out int h):
                     data = data with { WindowWidth = w, WindowHeight = h };
@@ -319,6 +378,8 @@ public static class AppSettings
             text.Append("# vsync: on (presents wait for the monitor) or off (the game's own 60 Hz timer)\n");
             text.Append(CultureInfo.InvariantCulture, $"vsync={(vsync ? "on" : "off")}\n");
         }
+
+        AppendGraphics(text, data);
 
         if (data.GameLanguage is { } language)
         {
@@ -411,7 +472,62 @@ public static class AppSettings
     /// has the file only while it reads); when the holder does not let go the file is replaced with <c>File.Replace</c>, which goes through under a holder that
     /// shares the file as <see cref="Load"/> does. A write that fails leaves the old file and no temporary file.
     /// </remarks>
-    public static bool Save(string? path, AppSettingsData data)
+    public static bool Save(string? path, AppSettingsData data) => SaveText(path, Format(data));
+
+    private static void AppendGraphics(System.Text.StringBuilder text, AppSettingsData data)
+    {
+        if (data.Enhance4K is { } uhd)
+        {
+            text.Append(uhd ? "enhance_4k=on\n" : "enhance_4k=off\n");
+        }
+
+        if (data.HighFrameRate is { } high)
+        {
+            text.Append(high ? "high_frame_rate=on\n" : "high_frame_rate=off\n");
+        }
+
+        if (data.FrameLimit is >= AppSettingsData.MinimumFrameLimit and <= AppSettingsData.MaximumFrameLimit)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"frame_limit={data.FrameLimit}\n");
+        }
+        else if (data.HighFrameRate.HasValue)
+        {
+            text.Append("frame_limit=auto\n");
+        }
+    }
+
+    /// <summary>Merge a single edit into the latest file. Preserve unrelated keys and comments.</summary>
+    public static bool SaveGraphics(string path, Func<AppSettingsData, AppSettingsData> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (!TryReadText(path, out string old))
+        {
+            return false;
+        }
+
+        AppSettingsData next = change(Parse(old));
+        if (next.FrameLimit is < AppSettingsData.MinimumFrameLimit or > AppSettingsData.MaximumFrameLimit)
+        {
+            return false;
+        }
+
+        var text = new System.Text.StringBuilder();
+        using var reader = new StringReader(old);
+        while (reader.ReadLine() is { } line)
+        {
+            int eq = line.IndexOf('=', StringComparison.Ordinal);
+            if (eq <= 0 || line[..eq].Trim().ToLowerInvariant() is not
+                ("enhance_4k" or "high_frame_rate" or "frame_limit" or "render_height" or "render_4k"))
+            {
+                text.Append(line).Append('\n');
+            }
+        }
+
+        AppendGraphics(text, next);
+        return SaveText(path, text.ToString());
+    }
+
+    private static bool SaveText(string? path, string text)
     {
         if (path is null)
         {
@@ -422,7 +538,7 @@ public static class AppSettings
         bool replacing = false;
         try
         {
-            File.WriteAllText(temp, Format(data));
+            File.WriteAllText(temp, text);
             if (!TryMoveOver(temp, path))
             {
                 replacing = true;

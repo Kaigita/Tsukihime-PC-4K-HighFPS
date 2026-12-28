@@ -15,6 +15,10 @@ public sealed partial class GameHost
 {
     private const double TextScale = 3.0;
 
+    // Per host, used only while emitting a display list. Commands copy the quad data by value.
+    private readonly List<Quad> _textQuads = new(128);
+    private (double X, double Y)[] _pageOrigins = new (double, double)[12];
+
     /// <summary>Pixels per text unit in y for the page text, the name plate and everything else the HUD puts into list 0x1E: the list is drawn nested with the scale (1, 1.3) under the 640 x 448 canvas (text_vertical_scale.md 1).</summary>
     public const double PageScaleY = 1.3 * 1080.0 / 448.0;
 
@@ -66,12 +70,13 @@ public sealed partial class GameHost
         }
     }
 
-    private static void AddQuad(DisplayList list, TextureRef tex, double x0, double y0, double x1, double y1, float u0, float v0, float u1, float v1, uint rgba, int effectWord = 0)
+    private static void AddQuad(DisplayList list, TextureRef tex, double x0, double y0, double x1, double y1, float u0, float v0, float u1, float v1, uint rgba, int effectWord = 0, byte? pageOpacity = null)
     {
         list.Add(new DrawCmd
         {
             Kind = DrawKind.TexturedQuad,
             Texture = tex,
+            PageOpacity = pageOpacity,
             V0 = new Vertex((float)x0, (float)y0, u0, v0, rgba),
             V1 = new Vertex((float)x1, (float)y0, u1, v0, rgba),
             V2 = new Vertex((float)x0, (float)y1, u0, v1, rgba),
@@ -128,10 +133,13 @@ public sealed partial class GameHost
     /// with 3 px per unit in x and <paramref name="scaleY"/> px per unit in y (glyph heights included); the pixel offsets are added after the scale
     /// (the HUD adds its quake offsets to the nested list after the 1.3 scale).
     /// </summary>
-    private void AddBlock(DisplayList list, TextBlock block, double x, double y, double alpha, double head, double tail, double scaleY = PageScaleY, double offsetXPx = 0.0, double offsetYPx = 0.0, int? drawFlags = null)
+    private void AddBlock(DisplayList list, TextBlock block, double x, double y, double alpha, double head, double tail, double scaleY = PageScaleY, double offsetXPx = 0.0, double offsetYPx = 0.0, int? drawFlags = null, byte? pageOpacity = null)
     {
         int flags = drawFlags ?? (BlockDraw.Always | (Config.Text28 != 0 ? BlockDraw.Shadow : 0) | (Config.TextDraw26 != 0 ? BlockDraw.Outline : 0));
-        List<Quad> quads = BlockDraw.BlockQuads(block, (float)x, (float)y, flags, alpha, head, tail, _textFade, Config.TextDraw26 != 0, Config.TextAnimations == 1, _language);
+        // Keep the original per-line dimming and glyph reveal. Draw a complete page before fading it:
+        // BlockDraw's legacy T affects only the outline and would leave a solid fill even at T = 0.
+        double outlineFade = pageOpacity.HasValue ? 1.0 : _textFade;
+        List<Quad> quads = BlockDraw.WriteQuads(_textQuads, block, (float)x, (float)y, flags, alpha, head, tail, outlineFade, Config.TextDraw26 != 0, Config.TextAnimations == 1, _language);
         foreach (Quad q in quads)
         {
             int page = PageOf(q.Tex);
@@ -151,28 +159,30 @@ public sealed partial class GameHost
                 (float)(q.V0 / pw),
                 (float)((q.U1 + 1) / pw),
                 (float)((q.V1 + 1) / pw),
-                Pack(q.R, q.G, q.B, q.Alpha));
+                Pack(q.R, q.G, q.B, q.Alpha), pageOpacity: pageOpacity);
         }
     }
 
     /// <summary>The origins of the page's messages in text units (textbox.md 5.8; the name plate above the first message moves them down).</summary>
-    private (double X, double Y)[] PageOrigins()
+    private ReadOnlySpan<(double X, double Y)> PageOrigins()
     {
-        var blocks = new List<TextBlock>(_page.Count);
-        var blank = new List<int>(_page.Count);
-        var scale = new List<double>(_page.Count);
-        foreach (PageMessage m in _page)
+        if (_pageOrigins.Length < _page.Count)
         {
-            blocks.Add(m.Block);
-            blank.Add(m.Blank);
-            scale.Add(m.ScaleY);
+            _pageOrigins = new (double, double)[_page.Count];
         }
 
         // a speech-bubble window (F1105 / F1109 3..55) has its own text origin (VA 0x546CF..0x558B8: the bubble's table position plus the text offset and the F1106 / F1107 shifts); the
         // full-screen page starts at (30, 35) / (87, 49). The origin used to be the full-screen one for every window, so the text of the QA bubbles stood at the top left (package K15)
         int window = WindowIndex();
         (double X, double Y)? origin = window >= 3 && window < MessageWindow.WindowCount ? MessageWindow.BubbleTextOrigin(window, F(1106), F(1107)) : null;
-        (double X, double Y)[] pos = MessageWindow.PagePositions(blocks, _language, blank, scale, origin);
+        var cursor = new MessageWindow.PageCursor(_language, origin);
+        Span<(double X, double Y)> pos = _pageOrigins.AsSpan(0, _page.Count);
+        for (int j = 0; j < pos.Length; j++)
+        {
+            PageMessage m = _page[j];
+            pos[j] = cursor.Next(m.Block, m.Blank, (float)m.ScaleY);
+        }
+
         pos[^1].Y += NamePlateShift();
         return pos;
     }
@@ -185,7 +195,7 @@ public sealed partial class GameHost
             return;
         }
 
-        (double X, double Y)[] pos = PageOrigins();
+        ReadOnlySpan<(double X, double Y)> pos = PageOrigins();
         (double qx, double qy) = Stage.MessageQuake.Active ? (Stage.MessageQuake.X, Stage.MessageQuake.Y) : (0.0, 0.0);
         // the quake offsets are 640 x 448 canvas units added after the (1, 1.3) scale; the converting instruction truncates them (text_vertical_scale.md 3)
         double offX = Math.Truncate(qx) * TextScale;
@@ -196,20 +206,18 @@ public sealed partial class GameHost
         // (VA 0x550F7 / 0x551D9: the history loop at 0x55930 runs only with F1103 == 0) only then (package K15: the last message used to stay over a story movie)
         if (F(1103) == 0)
         {
-            DrawNamePlate(list, offX, offY);
+            // The two ramps can run together when the window opens. Apply the lower envelope once.
+            byte opacity = (byte)Math.Clamp(MathF.Round(255f * MathF.Min(Wait.WindowAlpha, _textFade)), 0f, 255f);
+            DrawNamePlate(list, pos[^1], offX, offY, opacity);
             for (int j = 0; j < _page.Count; j++)
             {
                 PageMessage m = _page[j];
                 bool current = j == _page.Count - 1;
-                double alpha = Wait.WindowAlpha;
-                if (!current)
-                {
-                    alpha *= DimAlpha(j);
-                }
+                double alpha = current ? 1.0 : DimAlpha(j);
 
                 double head = current ? Wait.Head : BlockDraw.RevealAll;
                 double tail = current ? Wait.Tail : BlockDraw.RevealAll;
-                AddBlock(list, m.Block, pos[j].X, pos[j].Y, alpha, head, tail, PageScaleY, offX, offY);
+                AddBlock(list, m.Block, pos[j].X, pos[j].Y, alpha, head, tail, PageScaleY, offX, offY, pageOpacity: opacity);
             }
         }
 
@@ -230,7 +238,7 @@ public sealed partial class GameHost
             return y;
         }
 
-        (double X, double Y)[] pos = PageOrigins();
+        ReadOnlySpan<(double X, double Y)> pos = PageOrigins();
         PageMessage last = _page[^1];
         double lastLine = Wait.WindowAlpha > 0f && !last.Block.Empty ? MessageWindow.ClickIconAnchor(last.Block, Wait.Head, Wait.Tail, _language).Y : 0;
         return (float)(pos[^1].Y + lastLine);

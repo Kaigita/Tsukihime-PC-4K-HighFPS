@@ -264,6 +264,15 @@ public interface IUiSaveServices
     /// <summary>Quick save (OPTIONS / the panel); false while the cooldown runs or saving is disabled.</summary>
     bool QuickSave();
 
+    /// <summary>Requests a quick save. The success notification runs on the game thread after the commit.</summary>
+    void RequestQuickSave(Action onSaved)
+    {
+        if (QuickSave())
+        {
+            onSaved();
+        }
+    }
+
     /// <summary>Quick load (slot 139); false when there is none.</summary>
     bool QuickLoad();
 

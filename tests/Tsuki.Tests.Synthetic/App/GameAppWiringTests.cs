@@ -31,18 +31,33 @@ public sealed partial class GameAppWiringTests
     }
 
     [Fact]
-    public void TheWindowAsksForFullscreenAtShowOnlyForTheCommandLineAndTheSteamDeck()
+    public void PageAndMovieWarmupUsesTheBoundedVirtualHostOnly()
+    {
+        string warm = Between("privatevoidStartPrewarm(){", "privatestaticreadonlyTimeSpanTrimPeriod");
+        Assert.Contains("VirtualMovies=true", warm, StringComparison.Ordinal);
+        Assert.Contains("intprologue=host.NewGameSceneId();", warm, StringComparison.Ordinal);
+        Assert.Contains("host.NewGame(prologue);for(inti=0;i<120&&host.Phase==GamePhase.Running"
+            + "&&!host.MovieActive&&!_prewarmStop;i++)", warm, StringComparison.Ordinal);
+        Assert.Contains("if(!_prewarmStop){GpuCompositor.PreparePageMethods();}", warm, StringComparison.Ordinal);
+        Assert.DoesNotContain("_runtime.", warm, StringComparison.Ordinal);
+        Assert.DoesNotContain("_movies.", warm, StringComparison.Ordinal);
+        Assert.DoesNotContain("_compositor.", warm, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WindowsPreparesBorderlessBeforeShowAndOtherPlatformsKeepTheirOriginalRequest()
     {
         string show = Between("if(!_hidden){Placementplaced=_startup.PlaceWindow(_window);", "_device=GlDevice.Create(");
-        Assert.Contains("_window.Show();if(_startMode.FullscreenAtShow){boolaccepted=_window.SetFullscreen(true);", show, StringComparison.Ordinal);
+        Assert.Contains("boolborderless=OperatingSystem.IsWindows()&&_startMode.Fullscreen&&_window.SetFullscreen(true);_window.Show();", show, StringComparison.Ordinal);
+        Assert.Contains("elseif(_startMode.FullscreenAtShow){boolaccepted=_window.SetFullscreen(true);", show, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheRememberedFullscreenIsAskedForOnceTheGameIsSetUp()
     {
         string setUp = Between("privatevoidSetUpInput()", "privateintLoop()");
-        Assert.Contains("if(!_hidden&&_startMode.FullscreenAfterSetUp){boolaccepted=_window.SetFullscreen(true);", setUp, StringComparison.Ordinal);
-        Assert.Equal(2, Regex.Count(Code.Value, Regex.Escape("SetFullscreen(true)")));      // and nowhere else
+        Assert.Contains("if(!_hidden&&_startMode.FullscreenAfterSetUp&&!(OperatingSystem.IsWindows()&&_window.IsFullscreen)){boolaccepted=_window.SetFullscreen(true);", setUp, StringComparison.Ordinal);
+        Assert.Equal(3, Regex.Count(Code.Value, Regex.Escape("SetFullscreen(true)")));
     }
 
     [Fact]
@@ -50,7 +65,11 @@ public sealed partial class GameAppWiringTests
     {
         string loop = Between("privateintLoop()", "privatevoidRequestScreenshot(");
         Assert.Contains("casePlatformEventKind.EnteredFullscreen:casePlatformEventKind.LeftFullscreen:_display?.NoteFullscreenEvent(e);", loop, StringComparison.Ordinal);
-        Assert.Contains("casePlatformEventKind.FullscreenToggled:_display?.NoteFullscreen(e.Fullscreen);", loop, StringComparison.Ordinal);
+        Assert.Contains("casePlatformEventKind.FullscreenToggled:if(e.Accepted){_display?.NoteFullscreen(e.Fullscreen);", loop, StringComparison.Ordinal);
+        Assert.Contains("casePlatformEventKind.FocusGained:OnFocus(true);", loop, StringComparison.Ordinal);
+        Assert.Contains("privatevoidOnFocus(boolfocused){_focused=focused;_refreshCheck=0;_lastWhole=0;ApplyBackgroundMute();", Code.Value, StringComparison.Ordinal);
+        Assert.Contains("if(_holdMode&&passStart>=_refreshCheck)", loop, StringComparison.Ordinal);
+        Assert.Contains("casePlatformEventKind.RedrawRequested:_lastWhole=0;", loop, StringComparison.Ordinal);
         Assert.DoesNotContain("NoteFullscreen(e.Kind", loop, StringComparison.Ordinal);
     }
 
@@ -154,7 +173,9 @@ public sealed partial class GameAppWiringTests
     // Issue #13: the hold for textures. In real play RenderCore does not draw a frame whose textures are not all resident (the picture before it stays), and that
     // hold had no end: a frame that could never be complete froze the game. No test run reaches the hold's end (it needs textures that never come), so the rules
     // are read from the source: the hold is given up through TextureHold, the frame is then drawn, and the feeder pins what the frame draws.
-    private static string RenderCore() => Between("privateboolRenderCore(DisplayListlist,refstringstop)", "ExecuteStatsstats=_executor.Execute(list);");
+    private const string ExecuteFrame = "ExecuteStatsstats=reuse?default:_executor.Execute(list,_motion,frozenEnd,_runtime.FrozenSceneFrame);";
+
+    private static string RenderCore() => Between("privateboolRenderCore(DisplayListlist,refstringstop)", ExecuteFrame);
 
     // v0.1.9, the owner's decision: no picture of the PS4's trophy file is shown, and the game does not open sce_sys/trophy/trophy00.trp at all (the notice's
     // emblems are drawn by the port; the icons are cut from the story's pictures). Nothing in the game's code names the file or its reader
@@ -226,13 +247,27 @@ public sealed partial class GameAppWiringTests
 
         // while the hold goes on, the picture before the frame is presented and RenderCore leaves: that is the only way out of the hold without a draw
         string holding = core[rule..givenUp];
-        Assert.EndsWith("_compositor.Present(hw,hh);_window.Swap();_presents++;}return!_quit;}", holding, StringComparison.Ordinal);
+        Assert.EndsWith("_compositor.Present(hw,hh);_window.Swap();_presents++;_framePresentMs=Stopwatch.GetElapsedTime(nowHeld).TotalMilliseconds;}return!_quit;}", holding, StringComparison.Ordinal);
         Assert.Equal(1, Regex.Count(holding, "return"));
 
         // a given-up hold leaves nowhere before the frame is executed, and the hold is closed on the way (the "held N ms" line and the counters)
         string after = core[givenUp..];
         Assert.DoesNotContain("return", after, StringComparison.Ordinal);
         Assert.Contains("if(_held){_held=false;", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WaitingForTheFirstFrameCannotTriggerAPresentOrGamepadDiscovery()
+    {
+        string core = RenderCore();
+        Assert.Contains("if(_firstFrameLogged&&nowHeld-_lastHeldPresent>=Stopwatch.Frequency/60){_lastHeldPresent=nowHeld;"
+            + "(inthw,inthh)=_window.PixelSize;_compositor.Present(hw,hh);_window.Swap();_presents++;", core, StringComparison.Ordinal);
+        string loop = Between("privateintLoop()", "privatevoidRequestScreenshot(");
+        int first = loop.IndexOf("if(!_firstFrameLogged&&!_held&&_presents>0){_firstFrameLogged=true;", StringComparison.Ordinal);
+        int pads = loop.IndexOf("if(running&&_padsPending&&_firstFrameLogged){_padsPending=false;longtp=Stopwatch.GetTimestamp();_pads=GamepadSet.Create();", StringComparison.Ordinal);
+        Assert.True(first >= 0 && pads > first);
+        Assert.Equal(1, Regex.Count(Code.Value, Regex.Escape("_firstFrameLogged=true;")));
+        Assert.Equal(1, Regex.Count(Code.Value, Regex.Escape("GamepadSet.Create()")));
     }
 
     [Fact]
@@ -262,7 +297,8 @@ public sealed partial class GameAppWiringTests
     public void AVerificationRunCanAskForASmallerCardsCache()
     {
         // the switch the runs of issue #13 use (a 512 MiB cache on a card with more memory); a value outside 64..8192 MiB, a sign or a blank changes nothing
-        string open = Between("longcacheCap=VideoMemory.CacheCapacity(adapter?.Bytes);", "_cache=newTextureCache(_device.Gl,cacheCap,cacheCap/6)");
+        string open = Between("longcacheCap=VideoMemory.CacheCapacity(adapter?.Bytes);", "_cache=newTextureCache(_device.Gl,cacheCap,Math.Min(256L<<20,cacheCap/6))");
+        Assert.Contains("if(adapteris{Bytes:>=12L<<30}){cacheCap=3L<<30;}", open, StringComparison.Ordinal);
         Assert.Contains(
             "if(long.TryParse(Environment.GetEnvironmentVariable(\"TSUKI_TEXTURE_CACHE_MIB\"),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,outlongmib)"
             + "&&mibis>=64and<=8192){cacheCap=mib<<20;}",
@@ -287,21 +323,25 @@ public sealed partial class GameAppWiringTests
 
         // every texture the frame draws is named in a loop of its own, before the loop that uploads: an upload trims the cache, and a movie frame uploaded in
         // the middle of the list evicted the textures named after it
-        const string Naming = "_cache.BeginFrame();foreach(refreadonlyDrawCmdcinlist.Commands){if(c.Kind==DrawKind.TexturedQuad&&c.Texture.Kindisnot(TextureKind.CaptureorTextureKind.None)){_cache.Pin(c.Texture);}}intfresh=0;foreach(refreadonlyDrawCmdcinlist.Commands){";
+        const string Naming = "_cache.BeginFrame();foreach(refreadonlyDrawCmdcinlist.Commands){if(c.Kind==DrawKind.TexturedQuad&&c.Texture.Kindisnot(TextureKind.CaptureorTextureKind.None)"
+            + "&&!DisplayListExecutor.SkipTile(c,Viewport.CanvasWidth,Viewport.CanvasHeight)){_cache.Pin(c.Texture);}}intfresh=0;foreach(refreadonlyDrawCmdcinlist.Commands){"
+            + "if(c.Kind!=DrawKind.TexturedQuad||DisplayListExecutor.SkipTile(c,Viewport.CanvasWidth,Viewport.CanvasHeight)){continue;}";
         Assert.Contains(Naming, ensure, StringComparison.Ordinal);
         Assert.Equal(1, Regex.Count(feeder, Regex.Escape("_cache.Pin(")));
         Assert.Contains(
             "caseTextureKind.MovieFrame:UploadMovieFrame(key);break;caseTextureKind.Thumbnail:UploadThumbnail(key);break;"
-            + "caseTextureKind.UiComposed:UploadComposed(key);break;default:if(!_cache.Contains(key)&&!_workers.HasFailed(key)){_wanted.Add(key);",
+            + "caseTextureKind.UiComposed:UploadComposed(key);break;default:if(!_cache.Contains(key)&&!_workers.HasFailed(key)&&_wanted.Add(key)){",
             ensure,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("_cache.Touch(", feeder, StringComparison.Ordinal);                    // Touch alone leaves the tile to the uploads of its own frame
+        Assert.DoesNotContain("_cache.Touch(", ensure, StringComparison.Ordinal);                    // Only the look-ahead can touch instead of pin.
+        Assert.DoesNotContain("_scheduler.UploadSlice(", ensure[..loop], StringComparison.Ordinal);
 
         // a tile whose decode threw is not waited for (a damaged game file costs that tile's picture, not a hold of every frame that draws it)
         Assert.Contains("if(!_cache.Contains(k)&&!_workers.HasFailed(k)){missing++;", feeder, StringComparison.Ordinal);
 
         // what a larger frame before left above the cap goes once this frame's textures are named, before any wait
-        int trim = ensure.IndexOf("}_cache.TrimUnpinned();if(_wanted.Count==0){UploadSliceAndPrune();return0;}", StringComparison.Ordinal);
+        int trim = ensure.IndexOf("}_cache.TrimUnpinned();if(_wanted.Count==0){PumpReadyTiles();return0;}", StringComparison.Ordinal);
+        Assert.Contains("UploadSliceStatsslice=_scheduler.UploadSlice();", feeder, StringComparison.Ordinal);
         Assert.True(trim > loop, "TrimUnpinned comes after the loop over the frame's commands");
         Assert.Equal(1, Regex.Count(feeder, Regex.Escape("_cache.TrimUnpinned()")));
     }
@@ -324,12 +364,21 @@ public sealed partial class GameAppWiringTests
     [Fact]
     public void TheScreenshotKeyAndTheSaveThumbnailsTakeTheFrameWithoutItsOverlays()
     {
-        string shot = Between("_compositor.Present(pw,ph);if(_shotPending){", "_window.Swap();");
-        Assert.Contains("_shotPending=false;_runtime.Ui.HideToast=false;stringpath=_screenshots.Save(pw,ph,_compositor.ReadPicture(pw,ph));", shot, StringComparison.Ordinal);
+        string present = Between("privatevoidPresentPicture(intw,inth)", "privateboolRenderCore(");
+        Assert.Contains("RenderTargetpicture=_compositor.Frame;", present, StringComparison.Ordinal);
+        Assert.Contains("&&!_shotPending&&", present, StringComparison.Ordinal);
+        Assert.Contains("_compositor.Present(w,h,picture);", present, StringComparison.Ordinal);
+        string shot = Between("boolidle=(reuse||_executor.SamePixels)", "_window.Swap();");
+        Assert.Contains("&&_motion.RepeatingPage&&!_shotPending&&_lastWhole!=0&&_lastSize==(pw,ph)&&te1-_lastWhole<Stopwatch.Frequency/10;", shot, StringComparison.Ordinal);
+        Assert.Contains("if(!idle){PresentPicture(pw,ph);}if(_shotPending){", shot, StringComparison.Ordinal);
+        Assert.Contains("_shotPending=false;_runtime.Ui.HideToast=false;(byte[]pixels,boolbottomUp)=_compositor.ReadForScreenshot(pw,ph);"
+            + "stringpath=_screenshots.Save(pw,ph,pixels,bottomUp);", shot, StringComparison.Ordinal);
         Assert.DoesNotContain("ReadWindow(", Code.Value, StringComparison.Ordinal);                  // nothing else reads the window back
         string grab = Between("private(intWidth,intHeight,byte[]Rgba)?GrabThumbnail(){", "}");
-        Assert.Contains("byte[]full=_compositor.Read(_compositor.Picture);", grab, StringComparison.Ordinal);
+        Assert.Contains("byte[]pixels=_lastThumbnail??=_compositor.ReadReduced(_compositor.Picture,ThumbnailCodec.Width,ThumbnailCodec.Height);", grab, StringComparison.Ordinal);
         Assert.Equal(1, Regex.Count(Code.Value, Regex.Escape("_runtime.Grab=GrabThumbnail;")));
+        string draw = Between(ExecuteFrame, "longte1=Stopwatch.GetTimestamp();");
+        Assert.Contains("if(!reuse&&!_executor.SamePixels){_lastThumbnail=null;}", draw, StringComparison.Ordinal);
     }
 
     // v0.1.9, D7: the achievement notice's chime is played into the game's own mixer, and a muted run (--mute, a hidden window, no sound device: the game's
@@ -346,10 +395,22 @@ public sealed partial class GameAppWiringTests
     [Fact]
     public void TheFrameIsClearedBeforeItIsExecutedOutsideTheStory()
     {
-        Assert.Contains(
-            "boolstory=_services.StoryActive&&_runtime.Host.Phase==GamePhase.Running;if(!story||!_previousStory){_compositor.Clear(0,0,0,0,255);}_previousStory=story;longte0=Stopwatch.GetTimestamp();ExecuteStatsstats=_executor.Execute(list);",
-            Code.Value,
-            StringComparison.Ordinal);
+        string prepare = Between("boolstory=_services.StoryActive&&_runtime.Host.Phase==GamePhase.Running;", ExecuteFrame);
+        Assert.Contains("_motion.Prepare(list,_runtime.Frame,_refresh.High,story&&_previousStory,_runtime.UiCommandStart,"
+            + "TextureRef.ForUiTile(UiSheets.Spark.Set,_services.Language,UiSheets.Spark.Child,0),checkStillPictures:_holdMode);", prepare, StringComparison.Ordinal);
+        Assert.Contains("boolreuse=!_feeder.WaitingForMovie&&_lastMovieUploads==movieUploads&&_motion.CanReuse(!story,Viewport.CanvasWidth,Viewport.CanvasHeight);", prepare, StringComparison.Ordinal);
+        Assert.EndsWith("if(!reuse&&(!story||!_previousStory)){_compositor.Clear(0,0,0,0,255);}_previousStory=story;longte0=Stopwatch.GetTimestamp();"
+            + "intfrozenEnd=story&&!_runtime.Last.StoryStepped&&!_runtime.Host.MovieActive&&missing==0?_runtime.Ui.FrozenBackdropEnd:0;", prepare, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MissingAssetsCutsAndThePhotoKeyInvalidateThePreviousPictureBeforeReuse()
+    {
+        string prepare = Between("varscreen=((int)_runtime.Ui.Mode,", "longmovieUploads=_feeder.Stats.MovieUploads;");
+        Assert.Contains("if(_screen!=screen||story!=_previousStory||missing!=0||_shotPending){_motion.Reset();}", prepare, StringComparison.Ordinal);
+        Assert.Contains("if(missing==0&&!_shotPending){_motion.Prepare(", prepare, StringComparison.Ordinal);
+        string draw = Between(ExecuteFrame, "longte1=Stopwatch.GetTimestamp();");
+        Assert.Contains("elseif(stats.MissingTextures!=0){_motion.Reset();}", draw, StringComparison.Ordinal);
     }
 
     // a pass of the loop behind the clock takes no step past --exit-after (StepLimit; the run of a Data test ended a step past it now and then): the inner loop

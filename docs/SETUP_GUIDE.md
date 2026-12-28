@@ -1,14 +1,20 @@
 # Tsukihime PC port: the player's setup guide (セットアップガイド)
 
-**This guide covers the player and its launcher.** The launcher's pages are the same on Windows, Linux
-and macOS. Paths are given for Windows; the [Linux guide](LINUX.md) and [macOS guide](MACOS.md) give the
+**This Windows build uses the original launcher.** Open `TsukihimeLauncher.exe` and press **PLAY**.
+The two switches on Play are off until you enable them. 1080p → 4K enhancement doubles
+the internal render dimensions. High frame rate enables Auto, presets of 90, 120, 144, 160 and
+240 FPS, or any whole number from 61 to 240. Enter confirms a typed value and Esc cancels it.
+The display limits the target and game logic stays at 60 Hz. The original quick settings remain.
+Installing an upstream release replaces these enhancements.
+
+Paths are given for Windows. The [Linux guide](LINUX.md) and [macOS guide](MACOS.md) give the
 paths, requirements and notes for those systems.
 
 This guide describes version 0.1.12. Downloaded builds may differ from the current source.
 Windows packages include `SETUP_GUIDE.txt` beside the programs, opened by
 **Help & about > Open the setup guide**; on Linux and macOS that button opens this Markdown copy in `docs/`.
 
-To start: extract the whole program archive, run `TsukihimeLauncher.exe`, choose your extracted
+For manual setup, extract the whole program archive, run `TsukihimeLauncher.exe`, choose your extracted
 `CUSA47999` folder on **Game files**, then press **PLAY**.
 
 ## 1. What this is (これは何か)
@@ -126,8 +132,8 @@ Failed checks list missing or damaged files; section 7 gives remedies.
 Extract the whole archive into a folder you can write to, for example `D:\Tsukihime PC port\`.
 Keep `TsukihimeLauncher.exe`, `Tsukihime.exe`, their runtime and native libraries, `README.md`,
 `SETUP_GUIDE.txt`, `docs\` and `licenses\` together. There is no installer or registry setup.
-To update, press **Update to vX.Y.Z** in the launcher's footer when it shows (the launcher looks for a new
-release at start; **Check for updates** asks again). It downloads the release, checks it against its
+Check for updates looks for upstream builds. On this Windows edition the launch-time check is off by default.
+Installing an upstream build removes the enhancements. After confirmation the launcher checks the download against its
 `SHA256SUMS.txt`, replaces the program files and restarts. A folder your account cannot change (such as
 `C:\Program Files`) cannot update itself: close both programs and extract the new archive over the old
 program folder or into a new folder. Your existing `%APPDATA%\Tsuki` saves, settings and remembered game
@@ -460,6 +466,9 @@ comment; unknown keys and bad values are ignored.
 | `window` | `1600x900` (640x360 up to 16384x16384) | The window's size when not fullscreen (default `1600x900`; clamped to 90 % of the monitor's work area) |
 | `monitor` | `x,y` | The monitor to open on, by the top-left corner of its desktop area (`0,0`, `1920,0`, `-2560,0`) |
 | `vsync` | `on`, `off` | Wait for the monitor's refresh (default `on`) |
+| `enhance_4k` | `on`, `off` | 3840 × 2160 internal rendering when on. Default off (1920 × 1080). |
+| `high_frame_rate` | `on`, `off` | Enables motion sampling above 60 Hz. Default off. |
+| `frame_limit` | `auto`, `61` to `240` | Cap while high frame rate is enabled. Auto follows the display up to 240 Hz. |
 | `mute_in_background` | `on`, `off` | Config > Sound > Mute in Background (default `off`) |
 | `copy_text` | `on`, `off` | Config > System > Copy Text to Clipboard (default `off`) |
 | `text_hooker` | `on`, `off` | Config > System > Text Hooker Output (default `on`) |
@@ -469,8 +478,8 @@ comment; unknown keys and bad values are ignored.
 | `screenshot_notice` | `on`, `off` | Config > System > Screenshot Notify (default `on`) |
 | `trophy_notice` | `on`, `off` | Config > System > Achievement Notify and the launcher's Achievements page (default `off`; achievements are recorded either way) |
 | `trophy_sound` | `on`, `off` | Config > System > Achievement Sound and the launcher's Achievements page: a short chime with the message, only while `trophy_notice` is `on` (default `off`) |
-| `update_check` | `on`, `off` | The launcher's Help & about > Check for updates when the launcher starts (default `on`) |
-| `arcueid_icon` | `on`, `off` | The launcher's Help & about > Show Arcueid on the program icons (default `on`) |
+| `update_check` | `on`, `off` | The launcher's Help & about > Check for updates when the launcher starts (default `off` in the enhanced Windows launcher) |
+| `arcueid_icon` | `on`, `off` | The launcher's Help & about > Show Arcueid on the program icons (default `off` in the enhanced Windows launcher) |
 
 ## Appendix B: starting the game from a command line (コマンドライン)
 

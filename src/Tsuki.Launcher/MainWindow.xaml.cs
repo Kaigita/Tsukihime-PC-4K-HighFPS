@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Tsuki.Launcher.Core;
@@ -17,11 +18,36 @@ public partial class MainWindow : Window
     {
         _model = model;
         InitializeComponent();
-        // the default 1200 x 780 DIPs do not fit a 1080p screen at 150 % or a 1366 x 768 one at 125 %: the window starts no larger than the work area (every page
-        // scrolls, so nothing needs the full height) and the minimum lets it shrink to 960 x 600 (package R1)
+        // A taskbar and high DPI can leave fewer than 600 logical pixels vertically.
+        // Keep the original layout and scale the complete shell only below its design minimum.
         Rect work = SystemParameters.WorkArea;
-        Width = Math.Max(MinWidth, Math.Min(Width, work.Width - 24));
-        Height = Math.Max(MinHeight, Math.Min(Height, work.Height - 24));
+        LauncherFit start = LauncherFit.ForWorkArea(work.Width, work.Height, Width, Height);
+        if (start.Scale < 1)
+        {
+            MinWidth = Math.Min(MinWidth, start.Width);
+            MinHeight = Math.Min(MinHeight, start.Height);
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = work.Left + (work.Width - start.Width) / 2;
+            Top = work.Top + (work.Height - start.Height) / 2;
+        }
+
+        Width = start.Width;
+        Height = start.Height;
+        Frame.SizeChanged += (_, e) =>
+        {
+            Size size = e.NewSize;
+            if (size.Width > 0 && size.Height > 0)
+            {
+                double scale = new LauncherFit(size.Width, size.Height).Scale;
+                if (Math.Abs(scale - ShellView.LayoutTransform.Value.M11) > 0.0001)
+                {
+                    ShellView.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
+                    var chrome = (WindowChrome)WindowChrome.GetWindowChrome(this).Clone();
+                    chrome.CaptionHeight = 40 * scale;
+                    WindowChrome.SetWindowChrome(this, chrome);
+                }
+            }
+        };
         DataContext = model;
         ShellView.DataContext = model;
         // the icon is the .ico of the executable (package K20: the same picture Explorer and the taskbar show for TsukihimeLauncher.exe); the drawn crescent is the fallback,

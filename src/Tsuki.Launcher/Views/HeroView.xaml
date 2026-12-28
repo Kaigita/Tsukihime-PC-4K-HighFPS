@@ -91,27 +91,30 @@
         </Rectangle.Fill>
       </Rectangle>
 
-      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="38,0,0,30">
-        <local:TrackedText Text="NATIVE PORT  ·  WINDOWS" Style="{StaticResource SmallCaps}" FontSize="11.5" Tracking="2.6"/>
+      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="38,0,0,0">
+        <local:TrackedText Text="NATIVE PORT  ·  WINDOWS" Style="{StaticResource SmallCaps}" FontSize="11.5" Tracking="2.6" Visibility="{Binding MaintenanceVisibility}"/>
         <Grid Margin="0,4,0,0">
           <!-- the title in the serif, until the game's own logo cell can be read -->
-          <StackPanel Visibility="{Binding TitleTextVisibility}">
-            <local:TrackedText Text="TSUKIHIME" FontFamily="{StaticResource SerifFont}" FontSize="60" Tracking="5" Foreground="{StaticResource TextBrush}">
-              <local:TrackedText.Effect>
-                <DropShadowEffect Color="#5E8BFF" BlurRadius="24" ShadowDepth="0" Opacity="0.55"/>
-              </local:TrackedText.Effect>
-            </local:TrackedText>
-            <TextBlock Text="-A piece of blue glass moon-" FontFamily="{StaticResource SerifFont}" FontStyle="Italic" FontSize="19" Foreground="#C4D2F5" Margin="2,0,0,0"/>
-          </StackPanel>
+          <Viewbox Visibility="{Binding TitleTextVisibility}" MaxWidth="{Binding Width, ElementName=Logo}"
+                   HorizontalAlignment="Left" Stretch="Uniform" StretchDirection="DownOnly">
+            <StackPanel>
+              <local:TrackedText Text="TSUKIHIME" FontFamily="{StaticResource SerifFont}" FontSize="60" Tracking="5" Foreground="{StaticResource TextBrush}">
+                <local:TrackedText.Effect>
+                  <DropShadowEffect Color="#5E8BFF" BlurRadius="24" ShadowDepth="0" Opacity="0.55"/>
+                </local:TrackedText.Effect>
+              </local:TrackedText>
+              <TextBlock Text="-A piece of blue glass moon-" FontFamily="{StaticResource SerifFont}" FontStyle="Italic" FontSize="19" Foreground="#C4D2F5" Margin="2,0,0,0"/>
+            </StackPanel>
+          </Viewbox>
           <!-- the game's own logo cell (title and subtitle), drawn with its own alpha -->
-          <Image Source="{Binding HeroLogo}" Width="400" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+          <Image x:Name="Logo" Source="{Binding HeroLogo}" Width="400" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                  Visibility="{Binding LogoVisibility}">
             <Image.Effect>
               <DropShadowEffect Color="#5E8BFF" BlurRadius="22" ShadowDepth="0" Opacity="0.5"/>
             </Image.Effect>
           </Image>
         </Grid>
-        <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+        <StackPanel Orientation="Horizontal" Margin="0,18,0,0" Visibility="{Binding MaintenanceVisibility}">
           <Border Style="{StaticResource Chip}">
             <TextBlock Text="{Binding GameChip}" FontSize="11.5" Foreground="#C4D2F5"/>
           </Border>

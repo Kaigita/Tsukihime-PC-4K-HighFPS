@@ -154,7 +154,9 @@ public partial class Shell : UserControl
     {
         if (Window.GetWindow(this) is { } w)
         {
-            SystemCommands.MinimizeWindow(w);
+            // Work directly with the WPF window. A recently closed combo popup can
+            // swallow a posted system command for any of the three caption buttons.
+            w.WindowState = WindowState.Minimized;
         }
     }
 
@@ -162,14 +164,7 @@ public partial class Shell : UserControl
     {
         if (Window.GetWindow(this) is { } w)
         {
-            if (w.WindowState == WindowState.Maximized)
-            {
-                SystemCommands.RestoreWindow(w);
-            }
-            else
-            {
-                SystemCommands.MaximizeWindow(w);
-            }
+            w.WindowState = w.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         }
     }
 
@@ -177,7 +172,8 @@ public partial class Shell : UserControl
     {
         if (Window.GetWindow(this) is { } w)
         {
-            SystemCommands.CloseWindow(w);
+            // Execute the same Closing and Closed handlers as Alt+F4.
+            w.Close();
         }
     }
 

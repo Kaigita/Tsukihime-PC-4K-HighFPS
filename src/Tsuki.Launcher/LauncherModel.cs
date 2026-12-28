@@ -98,8 +98,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     /// <param name="paths">The profile folder.</param>
     /// <param name="launcherDirectory">The folder of TsukiLauncher.exe (the game program is looked for there).</param>
     /// <param name="gameFolder">A game folder that replaces the remembered one (the <c>--game</c> option of the launcher; tests).</param>
-    public LauncherModel(LauncherPaths paths, string launcherDirectory, string? gameFolder = null)
+    /// <param name="localEdition">Show the two port-specific choices in the original Play page.</param>
+    public LauncherModel(LauncherPaths paths, string launcherDirectory, string? gameFolder = null, bool localEdition = false)
     {
+        LocalEdition = localEdition;
         _paths = paths;
         _launcherDirectory = launcherDirectory;
         _gameFolderOverride = gameFolder;
@@ -180,6 +182,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             if (Set(ref _page, value))
             {
                 Raise(nameof(SelectedNav));
+                Raise(nameof(EnterToPlay));
             }
         }
     }
@@ -264,10 +267,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public IReadOnlyList<KeyRow> EssentialKeys => KeyTable.Essentials;
 
     /// <summary>"Ready" or why not (package K25: a usable copy that is not the verified build says so).</summary>
-    public string StatusText => LauncherTexts.StatusText(_folder);
+    public string StatusText => LocalEdition && _folder.IsReady
+        ? _folder.IsVerifiedBuild ? "Ready" : "Ready · not the verified build"
+        : LauncherTexts.StatusText(_folder);
 
     /// <summary>What the dump is, in words (package K25): "known build: CUSA47999 01.01 (official 1.01 update eboot)", with the update folder when there is one.</summary>
-    public string BuildDetail => LauncherTexts.BuildDetail(_folder);
+    public string BuildDetail => LocalEdition ? _folder.BuildName ?? "Unknown" : LauncherTexts.BuildDetail(_folder);
 
     /// <summary>The languages the data carries, in words (package K25): "日本語, English, 简体中文, 繁體中文".</summary>
     public string LanguagesDetail => LauncherTexts.LanguagesDetail(_folder);
@@ -303,7 +308,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly);
+    public string LauncherVersion => LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly)
+        + (LocalEdition ? " · Enhanced 1.0.2" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -484,7 +490,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public bool GameRunning => _process is { HasExited: false };
 
     /// <summary>The text of the big button.</summary>
-    public string PlayLabel => GameRunning ? "RUNNING" : "PLAY";
+    public string PlayLabel => GameRunning || _graphicsLocked ? "RUNNING" : "PLAY";
 
     // -- commands -----------------------------------------------------------------------------------------------------
 
@@ -567,7 +573,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public async Task RefreshAsync()
     {
         ReadProfile();
-        string? remembered = _gameFolderOverride ?? _paths.ReadGameDirectory() ?? Environment.GetEnvironmentVariable("TSUKI_GAME_DIR");
+        string? remembered = _gameFolderOverride ?? _paths.ReadGameDirectory() ?? Environment.GetEnvironmentVariable("TSUKI_GAME_DIR")
+            ?? (LocalEdition && Directory.Exists(Path.Combine(_launcherDirectory, "Game")) ? "Game" : null);
         string appDir = _launcherDirectory;
 
         // v0.1.9 (FIXES D12 P-1): the controller list is read beside the refresh, as a task of its own from here on. It never decides when the game folder is
@@ -580,6 +587,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         });
         _graphics = graphics;
         _monitors = monitors;
+        RefreshGraphics();
         _shadImage = shad;
         _appExe = GameLauncher.FindApp(appDir);
         _missingFfmpeg = _appExe is null ? [] : GameLauncher.MissingFfmpegDlls(Path.GetDirectoryName(_appExe)!);
@@ -628,7 +636,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             GameIconPath = await Task.Run(() => Tsuki.Data.Icons.FaceIconCache.Ensure(data, folder, () => Tsuki.Data.GameFolderSource.Open(folder)));
         }
 
-        if (StampProgramIcons)
+        if (StampProgramIcons && (!LocalEdition || _profile.Settings.ArcueidIcon.HasValue))
         {
             _ = StampIconsAsync("the game folder was read");
         }
@@ -701,14 +709,23 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             return;
         }
 
-        EnsureDataDirectory();
-        if (!AppSettings.Update(_paths.SettingsFile, change))
+        try
         {
-            ShowToast("settings.ini could not be written (" + _paths.SettingsFile + ").");
+            EnsureDataDirectory();
+            if (!AppSettings.Update(_paths.SettingsFile, change))
+            {
+                ShowToast("Could not save settings.ini.");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _log.Write(e.Message);
+            ShowToast("Could not save settings.ini.");
         }
 
         // read after the launcher's own write: the poll does not read it back as a change made by the game
         ReadProfile();
+        RefreshGraphics();
         RebuildDerived();
         Raise(null);
     }
@@ -764,6 +781,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             List<string> shown = [nameof(LanguageIndex), nameof(Fullscreen), nameof(StatusLine)];
             if (profile.Settings != before.Settings)
             {
+                RefreshGraphics();
                 shown.AddRange([
                     nameof(TrophyNotice), nameof(TrophySound), nameof(VSync), nameof(PromptsIndex), nameof(SelectedWindowSize), nameof(WindowSizeNote), nameof(SelectedMonitor),
                     nameof(ShowArcueidOnPrograms), nameof(CheckForUpdatesOnStart),
@@ -862,13 +880,14 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             return;
         }
 
-        _process.EnableRaisingEvents = true;
         var started = _process;
         started.Exited += (_, _) =>
         {
             int code = started.ExitCode;
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => OnGameExited(code));
         };
+        started.EnableRaisingEvents = true;
+        RefreshGraphics();
         Raise(nameof(GameRunning));
         Raise(nameof(PlayLabel));
         (PlayCommand as RelayCommand)?.Raise();

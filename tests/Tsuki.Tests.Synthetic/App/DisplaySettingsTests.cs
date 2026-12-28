@@ -244,6 +244,20 @@ public sealed class DisplaySettingsTests : IDisposable
     }
 
     [Fact]
+    public void ARefusedExitDoesNotResizeTheDesktopOrPersistItAsAWindow()
+    {
+        (DisplaySettings s, FakeWindow w, _, _, Counter commits) = Make(SettingsPath);
+        s.Fullscreen = true;
+        w.Refuse = true;
+        s.WindowSize = (1280, 720);
+        Assert.True(s.Fullscreen);
+        Assert.Equal((1600, 900), s.WindowSize);
+        Assert.Equal(["fullscreen True", "fullscreen False"], w.Calls);
+        Assert.Equal(1, commits.Count);
+        Assert.False(s.SaveWindowSize());
+    }
+
+    [Fact]
     public void ARefusedRequestChangesNothing()
     {
         (DisplaySettings s, FakeWindow w, ConfigBlock c, List<string> log, Counter commits) = Make(SettingsPath);
@@ -347,7 +361,10 @@ public sealed class DisplaySettingsTests : IDisposable
     {
         (DisplaySettings s, FakeWindow w, _, _, _) = Make(null);
         Assert.Equal([(1280, 720), (1600, 900), (1920, 1080)], s.SizeChoices);
+        var first = s.SizeChoices;
+        Assert.Same(first, s.SizeChoices);
         w.WorkArea = (3840, 2100);
+        Assert.NotSame(first, s.SizeChoices);
         Assert.Equal(4, s.SizeChoices.Count);
         w.WorkArea = (1366, 728);
         Assert.Empty(s.SizeChoices);

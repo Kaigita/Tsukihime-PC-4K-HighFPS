@@ -79,6 +79,70 @@ public sealed class MediaHelperTests
     }
 
     [Fact]
+    public void EveryYuvTripleHasTheOriginalBt709ColourAndNoRowOverrun()
+    {
+        const int size = 512;
+        var f = new VideoFrame(size, size);
+        for (int uv = 0; uv < 65536; uv++)
+        {
+            f.U[uv] = (byte)(uv & 255);
+            f.V[uv] = (byte)(uv >> 8);
+        }
+
+        byte[] rgba = new byte[size * size * 4];
+        for (int y = 0; y < 256; y += 4)
+        {
+            for (int k = 0; k < f.Y.Length; k++)
+            {
+                f.Y[k] = (byte)(y + (k & 1) + 2 * ((k / size) & 1));
+            }
+
+            VerifyConversion(f, rgba);
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(854)]
+    [InlineData(1920)]
+    public void ChromaPairsAndScalarTailStayOnTheirOwnScanline(int width)
+    {
+        var f = new VideoFrame(width, 18);
+        var random = new Random(width);
+        random.NextBytes(f.Y);
+        random.NextBytes(f.U);
+        random.NextBytes(f.V);
+        var buffer = new byte[width * 18 * 4 + 33];
+        Array.Fill(buffer, (byte)0xA7);
+        VerifyConversion(f, buffer);
+        Assert.All(buffer[^33..], b => Assert.Equal(0xA7, b));
+    }
+
+    private static void VerifyConversion(VideoFrame frame, byte[] actual)
+    {
+        YuvConverter.ToRgba(frame, actual);
+        for (int y = 0; y < frame.Height; y++)
+        for (int x = 0; x < frame.Width; x++)
+        {
+            int p = y * frame.Width + x;
+            int q = (y / 2) * (frame.Width / 2) + x / 2;
+            int l = 298 * (frame.Y[p] - 16);
+            int u = frame.U[q] - 128, v = frame.V[q] - 128;
+            int r = Math.Clamp((l + 459 * v + 128) >> 8, 0, 255);
+            int g = Math.Clamp((l - 55 * u - 136 * v + 128) >> 8, 0, 255);
+            int b = Math.Clamp((l + 541 * u + 128) >> 8, 0, 255);
+            int i = p * 4;
+            if (actual[i] != r || actual[i + 1] != g || actual[i + 2] != b || actual[i + 3] != 255)
+            {
+                Assert.Fail($"BT.709 mismatch at {x},{y} for {frame.Y[p]},{frame.U[q]},{frame.V[q]}");
+            }
+        }
+    }
+
+    [Fact]
     public void RedAndBlueChromaPushTheRightChannels()
     {
         var f = new VideoFrame(2, 2);

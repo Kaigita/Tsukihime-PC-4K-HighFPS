@@ -8,26 +8,35 @@ internal static class PngWriter
 {
     private static readonly uint[] Table = BuildTable();
 
-    /// <summary>Writes <paramref name="rgba"/> (rows top-down, <paramref name="width"/> x <paramref name="height"/>) as a PNG.</summary>
-    public static void Write(string path, int width, int height, ReadOnlySpan<byte> rgba)
+    /// <summary>Streams RGBA scanlines into the compressor in top-down order.</summary>
+    public static void Write(string path, int width, int height, ReadOnlySpan<byte> rgba, bool bottomUp = false, bool opaque = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        using var raw = new MemoryStream(height * ((width * 4) + 1));
-        for (int y = 0; y < height; y++)
-        {
-            raw.WriteByte(0);
-            raw.Write(rgba.Slice(y * width * 4, width * 4));
-        }
-
+        int stride = checked(width * 4);
+        byte[] line = new byte[stride + 1];   // PNG filter None followed by RGBA
         using var compressed = new MemoryStream();
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
         {
-            z.Write(raw.GetBuffer().AsSpan(0, (int)raw.Length));
+            for (int y = 0; y < height; y++)
+            {
+                int source = bottomUp ? height - y - 1 : y;
+                rgba.Slice(source * stride, stride).CopyTo(line.AsSpan(1));
+                if (opaque)
+                {
+                    for (int a = 4; a <= stride; a += 4)
+                    {
+                        line[a] = 255;
+                    }
+                }
+
+                z.Write(line);
+            }
         }
 
         using FileStream f = File.Create(path);
         f.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         Span<byte> ihdr = stackalloc byte[13];
+        ihdr.Clear();
         BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)width);
         BinaryPrimitives.WriteUInt32BigEndian(ihdr[4..], (uint)height);
         ihdr[8] = 8;

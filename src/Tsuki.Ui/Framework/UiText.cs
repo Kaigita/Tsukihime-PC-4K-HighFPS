@@ -52,6 +52,7 @@ public readonly record struct TextStyle(
 public sealed class UiText
 {
     private readonly UiAssets _assets;
+    private readonly List<Quad> _quads = new(64);
     private readonly Dictionary<(string, Language, TextStyle), TextBlock> _cache = [];
 
     /// <summary>Creates a text drawer over <paramref name="assets"/> (the fonts come from its tables).</summary>
@@ -83,9 +84,12 @@ public sealed class UiText
     }
 
     /// <summary>Lays out raw message bytes (with their markup) in text block slot <paramref name="block"/> (the message slots are 4..8 and 79..89).</summary>
-    public TextBlock Layout(ReadOnlyMemory<byte> text, in TextStyle style, int block)
+    public TextBlock Layout(ReadOnlyMemory<byte> text, in TextStyle style, int block) => Layout(text, style, block, 0f);
+
+    // The unnumbered @x command resumes at the previous message's pen. Keep this page-local, outside the string cache.
+    internal TextBlock Layout(ReadOnlyMemory<byte> text, in TextStyle style, int block, float savedX)
     {
-        var p = new LayoutParams(style.Width, style.Height, style.Spacing, style.Leading, style.Colour, 0, style.Sx, style.Sy, Block: block);
+        var p = new LayoutParams(style.Width, style.Height, style.Spacing, style.Leading, style.Colour, 0, style.Sx, style.Sy, Block: block, SavedX: savedX);
         return TextLayout.Layout(text.Span, _assets.Language, _assets.Tables.Fonts, p);
     }
 
@@ -115,7 +119,7 @@ public sealed class UiText
             return (0f, 0f);
         }
 
-        List<Quad> quads = BlockDraw.BlockQuads(block, 0f, 0f, style.DrawFlags, 1f, BlockDraw.RevealAll, BlockDraw.RevealAll, 1.0, true, false, _assets.Language);
+        List<Quad> quads = BlockDraw.WriteQuads(_quads, block, 0f, 0f, style.DrawFlags, 1f, BlockDraw.RevealAll, BlockDraw.RevealAll, 1.0, true, false, _assets.Language);
         float kx = (float)(UiMetrics.Width / style.CanvasW);
         float left = float.MaxValue;
         float right = float.MinValue;
@@ -199,7 +203,7 @@ public sealed class UiText
         float ky = (float)(UiMetrics.Height / style.CanvasH);
         (float left, float right) = InkSpan(text, style);
         float shift = centreX - ((left + right) / 2f);
-        List<Quad> quads = BlockDraw.BlockQuads(block, 0f, 0f, BlockDraw.Always, 1.0, BlockDraw.RevealAll, BlockDraw.RevealAll, 1.0, true, false, _assets.Language);
+        List<Quad> quads = BlockDraw.WriteQuads(_quads, block, 0f, 0f, BlockDraw.Always, 1.0, BlockDraw.RevealAll, BlockDraw.RevealAll, 1.0, true, false, _assets.Language);
         var around = new List<(float Dx, float Dy)> { (0f, 0f) };
         foreach (float radius in new[] { 2f, 4f, 6f })
         {
@@ -263,7 +267,7 @@ public sealed class UiText
             return 0;
         }
 
-        List<Quad> quads = BlockDraw.BlockQuads(block, x, y, style.DrawFlags, alpha, head, tail, 1.0, true, false, _assets.Language);
+        List<Quad> quads = BlockDraw.WriteQuads(_quads, block, x, y, style.DrawFlags, alpha, head, tail, 1.0, true, false, _assets.Language);
         float kx = (float)(UiMetrics.Width / style.CanvasW);
         float ky = (float)(UiMetrics.Height / style.CanvasH);
         int n = 0;

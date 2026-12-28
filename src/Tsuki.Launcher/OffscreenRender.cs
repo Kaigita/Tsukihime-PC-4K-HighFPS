@@ -76,6 +76,19 @@ internal static class OffscreenRender
             }
 
             await DrawAsync(shell, Path.Combine(outDirectory, name + ".png"));
+            if (item.Page == LauncherPage.Play && model.LocalEdition)
+            {
+                shell.Width = MainWindowMinWidth;
+                shell.Height = MainWindowMinHeight;
+                await DrawAsync(shell, Path.Combine(outDirectory, "play_min.png"), MainWindowMinWidth, MainWindowMinHeight);
+                var small = new LauncherFit(800, 500);
+                shell.LayoutTransform = new ScaleTransform(small.Scale, small.Scale);
+                await DrawAsync(shell, Path.Combine(outDirectory, "play_small.png"), (int)small.Width, (int)small.Height);
+                shell.LayoutTransform = Transform.Identity;
+                shell.Width = Width;
+                shell.Height = Height;
+            }
+
             if (item.Page == LauncherPage.Achievements)
             {
                 // what the squares of the rows held when that picture was taken, a line per row ("5 earned Icon"): a Blank here is a picture taken too early

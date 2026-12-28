@@ -17,8 +17,8 @@ public sealed class SerialGameTimingCollection
 }
 
 /// <summary>
-/// Issue #13 on the real game, in the real program (hidden, muted, a temporary profile): the scene 03_00_ARC03_5B (script 70) has one frame that draws more
-/// picture tiles than the 512 MiB texture cache of a card with 1.5 GB or less. The run asks for that cache (<c>TSUKI_TEXTURE_CACHE_MIB</c>), jumps to the scene's
+/// Issue #13 on the real game, in the real program (hidden, muted, a temporary profile): the scene 03_00_ARC03_5B (script 70) originally pinned more
+/// than 512 MiB in one frame. With culling the same frame fits in 512 MiB and still overflows 128 MiB. Each run sets the cap and jumps to the scene's
 /// flowchart node and skips through it the way real play runs (no <c>--fast</c> and no screenshots, so a frame whose textures are not all resident is held).
 /// Before the fix the frame's own uploads evicted its first tiles, the frame was never complete, and the game stopped stepping at it for ever (step 956 of this
 /// run, the script's cursor near 53000): the process never reached its <c>--exit-after</c>.
@@ -53,7 +53,12 @@ public sealed partial class SmallCacheSceneTests : IDisposable
     }
 
     [GameDataFact]
-    public void TheSceneWhoseFrameIsLargerThanASmallCardsCacheIsPlayedThrough()
+    public void TheSceneWhoseFrameIsLargerThanASmallCardsCacheIsPlayedThrough() => PlayThrough(128);
+
+    [GameDataFact]
+    public void TheOriginalSmallCardNowFitsTheSameSceneWithInvisibleTilesExcluded() => PlayThrough(512);
+
+    private void PlayThrough(int cap)
     {
         string game = GameFolder.Require();
         string app = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Tsukihime.exe" : "Tsukihime");
@@ -65,7 +70,7 @@ public sealed partial class SmallCacheSceneTests : IDisposable
 
         var info = new ProcessStartInfo(app) { WorkingDirectory = Path.GetDirectoryName(app)!, UseShellExecute = false };
         info.Environment["SDL_AUDIO_DRIVER"] = "dummy";
-        info.Environment["TSUKI_TEXTURE_CACHE_MIB"] = "512";
+        info.Environment["TSUKI_TEXTURE_CACHE_MIB"] = cap.ToString(CultureInfo.InvariantCulture);
         foreach (string a in new[]
         {
             "--game", game, "--log", log, "--hidden", "--mute", "--windowed", "--save-dir", save,
@@ -97,7 +102,7 @@ public sealed partial class SmallCacheSceneTests : IDisposable
         int lastStep = StepLine().Matches(text) is { Count: > 0 } steps ? int.Parse(steps[^1].Groups[1].ValueSpan, CultureInfo.InvariantCulture) : -1;
         Assert.True(exited, $"the game froze: it did not reach step {Steps} in {Limit.TotalSeconds:F0} s and stopped logging at step {lastStep}");
         Assert.Equal(0, process.ExitCode);
-        Assert.True(Line("texture cache: 512 MiB (") is not null, "the run did not get the 512 MiB cache it asked for");
+        Assert.True(Line($"texture cache: {cap} MiB (") is not null, $"the run did not get the {cap} MiB cache it asked for");
         Assert.True(Line($"tour: node {Node} (scene ") is not null, $"the run did not jump to node {Node}");
         Assert.True(Line($"done: {Steps} steps in ") is not null, $"the run did not end after {Steps} steps (last step {lastStep}): {DoneLine(Line("done: "))}");
 
@@ -106,13 +111,25 @@ public sealed partial class SmallCacheSceneTests : IDisposable
         None("textures of this frame are not resident", "a frame was drawn without all of its textures");
         None("texture decode failed", "a tile of the game did not decode");
 
-        // the frame was reached, was larger than the cache, and all of its textures stayed resident for it
+        // At both limits the large visible frame must be reached and completely resident.
+        Match peak = PeakLine().Match(text);
+        Assert.True(peak.Success, "no peak resident frame recorded");
+        long pinned = long.Parse(peak.Groups[1].ValueSpan, CultureInfo.InvariantCulture);
+        Assert.InRange(pinned, 150L << 20, 210L << 20);
+        Assert.Equal(Script, int.Parse(peak.Groups[2].ValueSpan, CultureInfo.InvariantCulture));
+        Assert.True(long.Parse(peak.Groups[3].ValueSpan, CultureInfo.InvariantCulture) > 0);
         Match frame = OverCapLine().Match(text);
-        Assert.True(
-            frame.Success,
-            "the log has no \"this frame draws N MiB of textures, more than the cache's 512 MiB cap\" line: the frame's textures did not all stay resident, or the run no longer reaches the frame of issue #13");
-        Assert.True(int.Parse(frame.Groups[1].ValueSpan, CultureInfo.InvariantCulture) > 512);
-        Assert.Equal(Script, int.Parse(frame.Groups[2].ValueSpan, CultureInfo.InvariantCulture));
+        Assert.Equal(cap == 128, frame.Success);
+        if (cap == 128)
+        {
+            Assert.True(int.Parse(frame.Groups[1].ValueSpan, CultureInfo.InvariantCulture) > cap);
+            Assert.Equal(cap, int.Parse(frame.Groups[2].ValueSpan, CultureInfo.InvariantCulture));
+            Assert.Equal(Script, int.Parse(frame.Groups[3].ValueSpan, CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            None("this frame draws ", "a frame exceeded the original small-card cache");
+        }
 
         // and the story went on behind it
         MatchCollection states = StateLine().Matches(text);
@@ -167,7 +184,10 @@ public sealed partial class SmallCacheSceneTests : IDisposable
     [GeneratedRegex(@"^\[ *(\d+)\] ", RegexOptions.Multiline)]
     private static partial Regex StepLine();
 
-    [GeneratedRegex(@"^\[ *\d+\] this frame draws (\d+) MiB of textures, more than the cache's 512 MiB cap: they all stay resident for it \(script (\d+)\)\r?$", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^residency: peak (\d+) pinned bytes \(script (\d+)\), (\d+) invisible quads skipped\r?$", RegexOptions.Multiline)]
+    private static partial Regex PeakLine();
+
+    [GeneratedRegex(@"^\[ *\d+\] this frame draws (\d+) MiB of textures, more than the cache's (\d+) MiB cap: they all stay resident for it \(script (\d+)\)\r?$", RegexOptions.Multiline)]
     private static partial Regex OverCapLine();
 
     [GeneratedRegex(@"^\[ *(\d+)\] state: [^\n]*?, script (\d+) \(scene \d+\) cursor (\d+),", RegexOptions.Multiline)]

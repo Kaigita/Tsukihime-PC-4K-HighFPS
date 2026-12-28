@@ -10,6 +10,50 @@ namespace Tsuki.Tests.Render.Smoke;
 public sealed class WindowPlacementSmokeTests
 {
     [Fact]
+    public unsafe void WindowsFullscreenIsAnOrdinaryBorderlessWindowAndRestoresItsExactPlacement()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        foreach (bool resize in new[] { true, false })
+        {
+            using GameWindow window = GameWindow.Create(new WindowOptions("Tsuki.Tests.Render borderless", 800, 450, Hidden: true, Resizable: resize));
+            uint id = window.WindowId;
+            DisplayInfo d = WindowPlacement.DisplayOf(window);
+            int x, y, tx, ty;
+            Assert.True(SDL.SDL3.SDL_GetWindowPosition(window.Handle, &x, &y));
+            var size = window.WindowSize;
+            float hz = window.RefreshRate;
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                Assert.True(window.SetFullscreen(true));
+                Assert.True(window.SetFullscreen(true));
+                Assert.True(window.IsFullscreen && window.FullscreenRequested);
+                SDL.SDL_WindowFlags flags = SDL.SDL3.SDL_GetWindowFlags(window.Handle);
+                Assert.True((flags & SDL.SDL_WindowFlags.SDL_WINDOW_BORDERLESS) != 0);
+                Assert.True((flags & (SDL.SDL_WindowFlags.SDL_WINDOW_FULLSCREEN | SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL.SDL_WindowFlags.SDL_WINDOW_ALWAYS_ON_TOP)) == 0);
+                Assert.True(SDL.SDL3.SDL_GetWindowFullscreenMode(window.Handle) == null);
+                Assert.True(SDL.SDL3.SDL_GetWindowPosition(window.Handle, &tx, &ty));
+                Assert.Equal((d.X, d.Y), (tx, ty));
+                Assert.Equal((d.Width, d.Height), window.WindowSize);
+                AssertPixelSize(window, d.Width, d.Height);
+                Assert.Equal(hz, window.RefreshRate);
+                Assert.True(window.ToggleFullscreen());
+                Assert.False(window.FullscreenRequested || window.IsFullscreen);
+                Assert.Equal(size, window.WindowSize);
+                Assert.Equal(id, window.WindowId);
+                Assert.True(SDL.SDL3.SDL_GetWindowPosition(window.Handle, &tx, &ty));
+                Assert.Equal((x, y), (tx, ty));
+                flags = SDL.SDL3.SDL_GetWindowFlags(window.Handle);
+                Assert.Equal(resize, (flags & SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE) != 0);
+                Assert.True((flags & SDL.SDL_WindowFlags.SDL_WINDOW_BORDERLESS) == 0);
+            }
+        }
+    }
+
+    [Fact]
     public void DisplaysAreListedWithTheirWorkAreasAndASizeThatFitsIsAppliedAndCentred()
     {
         using GameWindow window = GameWindow.Create(new WindowOptions("Tsuki.Tests.Render placement", 320, 180, Hidden: true, Resizable: true));

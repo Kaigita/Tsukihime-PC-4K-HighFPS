@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Numerics;
 using Tsuki.App.Services;
 using Tsuki.Engine.Trophies;
 using Tsuki.Launcher.Core;
@@ -141,6 +142,20 @@ public sealed class PortFeaturesAppTests : IDisposable
     private static double DifferentShare((int Width, int Height, byte[] Rgba) a, (int Width, int Height, byte[] Rgba) b, int x0, int y0, int x1, int y1)
     {
         Assert.Equal((a.Width, a.Height), (b.Width, b.Height));
+        // Script shots cover the selected canvas. F12 uses the 1280x720 window.
+        if (a.Width == 3840)
+        {
+            Assert.Equal(2160, a.Height);
+            x0 *= 2;
+            x1 *= 2;
+            y0 *= 2;
+            y1 *= 2;
+        }
+        else
+        {
+            Assert.Equal(a.Width == 1280 ? (1280, 720) : (1920, 1080), (a.Width, a.Height));
+        }
+
         int changed = 0;
         int total = 0;
         for (int y = y0; y < y1; y++)
@@ -159,10 +174,17 @@ public sealed class PortFeaturesAppTests : IDisposable
         return changed / (double)total;
     }
 
-    [GameDataFact]
-    public void TheScreenshotKeyWritesThePresentedFrameAtTheWindowsSizeWithoutTheToastAndShowsTheToastAfterwards()
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheScreenshotKeyWritesThePresentedFrameAtTheWindowsSizeWithoutTheToastAndShowsTheToastAfterwards(bool enhance4K)
     {
         string save = StartedProfile("profile-shot");
+        if (enhance4K)
+        {
+            AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(Enhance4K: true));
+        }
+
         string folder = Path.Combine(save, "pictures");
         // on the config screen (a still): a frame shot before anything, the key, the toast up at 1040, the key again (its capture must not show the first toast), a frame shot with the toast up
         (int code, string log) = Run(save, "--script", $"{ToConfig};990:shot=before;1000:screenshot;1040:log;1050:screenshot;1062:shot=after;1100:log;1120:quit", "--shot-dir", save, "--screenshot-dir", folder);
@@ -193,6 +215,7 @@ public sealed class PortFeaturesAppTests : IDisposable
         double keyElsewhere = DifferentShare(first, second, 270, 200, 740, 470);
         (int Width, int Height, byte[] Rgba) before = ReadPng(Path.Combine(save, "before.png"));
         (int Width, int Height, byte[] Rgba) after = ReadPng(Path.Combine(save, "after.png"));
+        Assert.Equal(enhance4K ? (3840, 2160) : (1920, 1080), (before.Width, before.Height));
         double frameToast = DifferentShare(before, after, 44, 972, 224, 1004);
         double frameElsewhere = DifferentShare(before, after, 400, 300, 1100, 700);
         double frameBeside = DifferentShare(before, after, 44, 900, 224, 960);                                     // the same backdrop just above the toast, without it
@@ -240,18 +263,20 @@ public sealed class PortFeaturesAppTests : IDisposable
     private static int Count(string log, string marker) => log.Split(marker).Length - 1;
 
     // the player's switches of the notice and its sound in the profile's settings.ini (v0.1.9: both off until the player turns them on)
-    private static void TurnOn(string save, bool notice = true, bool sound = false) =>
-        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophyNotice: notice, TrophySound: sound));
+    private static void TurnOn(string save, bool notice = true, bool sound = false, bool enhance4K = false) =>
+        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophyNotice: notice, TrophySound: sound, Enhance4K: enhance4K));
 
-    [GameDataFact]
-    public void TheAchievementNoticeShowsAtTheTopRightOneAfterTheOtherAndIsNeverInTheScreenshotKeysPicture()
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheAchievementNoticeShowsAtTheTopRightOneAfterTheOtherAndIsNeverInTheScreenshotKeysPicture(bool enhance4K)
     {
         // the script verb trophy=<id> goes through the path an earned achievement takes (the switch, the log line, the icon's worker, the queue) and records
         // nothing. On the config screen (a still): a frame shot before anything, a gold achievement, the platinum and a silver one behind it, a frame shot and the
         // screenshot key with the first up, the others in their turn (a frame shot of the third), a frame shot and the key again when all have gone
         string save = StartedProfile("profile-trophy");
         string folder = Path.Combine(save, "pictures");
-        TurnOn(save);
+        TurnOn(save, enhance4K: enhance4K);
         (int code, string log) = Run(save, "--lang", "en", "--script", $"{ToConfig};990:shot=before;1000:trophy=14;1001:trophy=0;1002:trophy=5;1040:log;1040:shot=notice;1050:screenshot;1210:log;1400:log;1400:shot=third;1670:shot=after;1672:log;1672:screenshot;1710:quit", "--shot-dir", save, "--screenshot-dir", folder);
         Assert.Equal(0, code);
         Assert.Contains("ui Title [TitleScreen>ConfigScreen]", log, StringComparison.Ordinal);
@@ -295,7 +320,7 @@ public sealed class PortFeaturesAppTests : IDisposable
         foreach (string shot in new[] { "notice", "third" })
         {
             (int Width, int Height, byte[] Rgba) notice = ReadPng(Path.Combine(save, shot + ".png"));
-            Assert.Equal((1920, 1080), (notice.Width, notice.Height));
+            Assert.Equal(enhance4K ? (3840, 2160) : (1920, 1080), (notice.Width, notice.Height));
             double inBox = DifferentShare(before, notice, 1584, 22, 1876, 98);
             Assert.True(inBox > 0.9, $"{shot}: the frame shows no notice at the top right: {inBox:P1} of the box's pixels differ");
             Assert.True(DifferentShare(before, notice, 1300, 106, 1920, 170) < 0.05, $"{shot}: the notice reaches below y 104 (the first line of the page text)");
@@ -324,7 +349,7 @@ public sealed class PortFeaturesAppTests : IDisposable
         // TSUKI_TROPHY_ICONS=none makes the icon maker answer "none", as a game folder without the achievement's picture does: the worker runs and says so, and the
         // notice shows the emblem of its grade at once (no trophy file is read for it); the frame shows the notice at the top right as with an icon
         string save = StartedProfile("profile-trophy-emblem");
-        TurnOn(save);
+        TurnOn(save, enhance4K: true);
         var noIcons = new Dictionary<string, string> { ["TSUKI_TROPHY_ICONS"] = "none" };
         (int code, string log) = Run(noIcons, save, "--lang", "en", "--script", $"{ToConfig};990:shot=before;1000:trophy=14;1040:log;1040:shot=emblem;1100:quit", "--shot-dir", save);
         Assert.Equal(0, code);
@@ -337,6 +362,7 @@ public sealed class PortFeaturesAppTests : IDisposable
         Assert.EndsWith("\" emblem a 1.00 +0", field, StringComparison.Ordinal);
         (int Width, int Height, byte[] Rgba) before = ReadPng(Path.Combine(save, "before.png"));
         (int Width, int Height, byte[] Rgba) emblem = ReadPng(Path.Combine(save, "emblem.png"));
+        Assert.Equal((3840, 2160), (emblem.Width, emblem.Height));
         double inBox = DifferentShare(before, emblem, 1584, 22, 1876, 98);
         Assert.True(inBox > 0.9, $"the frame shows no notice at the top right: {inBox:P1} of the box's pixels differ");
         Assert.True(DifferentShare(before, emblem, 0, 110, 1920, 1080) < 0.05, "the frame with the notice differs below the top strip");
@@ -347,9 +373,10 @@ public sealed class PortFeaturesAppTests : IDisposable
         // the emblem of another grade or one drawn anywhere else does not match
         Tsuki.Ui.UiComposedPicture art = Tsuki.Ui.UiAssets.TrophyEmblem(TrophyTable.Grade(14));
         Assert.Equal((Tsuki.Ui.UiTrophyNotice.IconSize, Tsuki.Ui.UiTrophyNotice.IconSize), (art.Width, art.Height));
-        const int Inset = (int)(Tsuki.Ui.UiTrophyNotice.Height - Tsuki.Ui.UiTrophyNotice.IconSize) / 2;
-        const int Top = (int)Tsuki.Ui.UiTrophyNotice.Top + Inset;
-        (int x, double match) = BestMatch(emblem, art, Top, (int)Tsuki.Ui.UiTrophyNotice.LeftLimit + Inset, (int)Tsuki.Ui.UiTrophyNotice.Right - Inset - art.Width);
+        art = DoubleEmblem(art);
+        const int Inset = (int)(Tsuki.Ui.UiTrophyNotice.Height - Tsuki.Ui.UiTrophyNotice.IconSize);
+        const int Top = 2 * (int)Tsuki.Ui.UiTrophyNotice.Top + Inset;
+        (int x, double match) = BestMatch(emblem, art, Top, 2 * (int)Tsuki.Ui.UiTrophyNotice.LeftLimit + Inset, 2 * (int)Tsuki.Ui.UiTrophyNotice.Right - Inset - art.Width);
         Assert.True(match > 0.98, $"the grade's emblem is not in the frame at y {Top}: at best {match:P1} of its opaque pixels are there (x {x})");
         (int ground, int groundMatch) = (0, 0);
         ReadOnlySpan<byte> px = art.Rgba.Span;
@@ -369,13 +396,17 @@ public sealed class PortFeaturesAppTests : IDisposable
         Assert.True(groundMatch > 0.98 * ground, $"the emblem's transparent pixels do not show the box's ground: {groundMatch} of {ground}");
         // the rows of the box's straight left side (its corners are rounded; the page under it moves a little, so a few pixels may differ)
         (int border, int page, int rows) = (0, 0, 0);
-        for (int y = 34; y <= 86; y++, rows++)
+        for (int y = 68; y < 174; y++, rows++)
         {
-            border += (Near(emblem, x - Inset, y, BoxBorder(Pixel(before, x - Inset, y)), 12) ? 1 : 0) + (Near(emblem, x - Inset + 1, y, BoxBorder(Pixel(before, x - Inset + 1, y)), 12) ? 1 : 0);
+            for (int n = 0; n < 4; n++)
+            {
+                border += Near(emblem, x - Inset + n, y, BoxBorder(Pixel(before, x - Inset + n, y)), 12) ? 1 : 0;
+            }
+
             page += Near(emblem, x - Inset - 1, y, Pixel(before, x - Inset - 1, y), 8) ? 1 : 0;
         }
 
-        Assert.True(border >= 0.95 * 2 * rows, $"the box's border is not {Inset} and {Inset - 1} pixels left of the emblem: {border} of {2 * rows} pixels");
+        Assert.True(border >= 0.95 * 4 * rows, $"the box's border is not {Inset} pixels left of the emblem: {border} of {4 * rows} pixels");
         Assert.True(page >= 0.9 * rows, $"the box reaches further left than {Inset} pixels from the emblem: {rows - page} of {rows} pixels left of its border differ from the page");
     }
 
@@ -391,6 +422,57 @@ public sealed class PortFeaturesAppTests : IDisposable
     {
         int i = ((y * frame.Width) + x) * 4;
         return (frame.Rgba[i], frame.Rgba[i + 1], frame.Rgba[i + 2]);
+    }
+
+    // Independent CPU reference for a 2x enlargement. At the quarter texel
+    // offsets the two Catmull-Rom kernels have exact integer numerators.
+    private static Tsuki.Ui.UiComposedPicture DoubleEmblem(Tsuki.Ui.UiComposedPicture art)
+    {
+        int width = art.Width * 2, height = art.Height * 2;
+        var scaled = new byte[width * height * 4];
+        ReadOnlySpan<byte> original = art.Rgba.Span;
+        static int Weight(int p, int index, int size)
+        {
+            ReadOnlySpan<int> weights = [-9, 111, 29, -3];
+            return p == 0 || p == size - 1 ? (index == 1 ? 128 : 0)
+                : weights[(p & 1) == 1 ? index : 3 - index];
+        }
+
+        static byte Round(float c) => (byte)Math.Clamp((int)MathF.Round(c), 0, 255);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            var total = Vector4.Zero;
+            var low = new Vector4(255);
+            var high = Vector4.Zero;
+            for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++)
+            {
+                int sx = Math.Clamp((x - 1) / 2 + i - 1, 0, art.Width - 1);
+                int sy = Math.Clamp((y - 1) / 2 + j - 1, 0, art.Height - 1);
+                int p = (sy * art.Width + sx) * 4;
+                float a = original[p + 3];
+                var sample = new Vector4(original[p], original[p + 1], original[p + 2], 255) * (a / 255);
+                total += sample * (Weight(x, i, width) * Weight(y, j, height));
+                if (i is 1 or 2 && j is 1 or 2)
+                {
+                    low = Vector4.Min(low, sample);
+                    high = Vector4.Max(high, sample);
+                }
+            }
+
+            Vector4 s = Vector4.Clamp(total / (128 * 128), low, high);
+            int d = (y * width + x) * 4;
+            if (s.W > 0)
+            {
+                scaled[d] = Round(s.X * 255 / s.W);
+                scaled[d + 1] = Round(s.Y * 255 / s.W);
+                scaled[d + 2] = Round(s.Z * 255 / s.W);
+                scaled[d + 3] = Round(s.W);
+            }
+        }
+
+        return new Tsuki.Ui.UiComposedPicture(width, height, scaled);
     }
 
     private static bool Near((int Width, int Height, byte[] Rgba) frame, int x, int y, (int R, int G, int B) want, int tolerance)
@@ -435,14 +517,17 @@ public sealed class PortFeaturesAppTests : IDisposable
         return (best.X, best.Count / (double)opaque.Count);
     }
 
-    [GameDataFact]
-    public void WithTheAchievementNoticeOffNothingIsShownAndTheLogSaysSo()
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithTheAchievementNoticeOffNothingIsShownAndTheLogSaysSo(bool enhance4K)
     {
         // Config > System > Achievement Notify = Off (settings.ini trophy_notice=off): the same verbs log and show nothing
         string save = StartedProfile("profile-trophy-quiet");
-        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophyNotice: false));
+        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophyNotice: false, Enhance4K: enhance4K));
         (int code, string log) = Run(save, "--lang", "en", "--script", $"{ToConfig};990:shot=before;1000:trophy=14;1001:trophies=20;1040:log;1040:shot=quiet;1100:quit", "--shot-dir", save);
         Assert.Equal(0, code);
+        Assert.Contains(enhance4K ? "render: 3840 x 2160" : "render: 1920 x 1080", log, StringComparison.Ordinal);
         Assert.Contains("[   1000] trophy 14 earned (no message: Notify is off)", log, StringComparison.Ordinal);
         Assert.Contains("[   1001] trophies from the save's progress: 20 (no message: Notify is off)", log, StringComparison.Ordinal);
         Assert.Equal("-", TrophyField(log, 1040));
@@ -452,9 +537,10 @@ public sealed class PortFeaturesAppTests : IDisposable
         Assert.Equal(false, AppSettings.Load(Path.Combine(save, AppSettings.FileName)).TrophyNotice);               // the key stays as it was
 
         // a settings file that does not name the switch (every player's, until they turn it on): the same, and the sound switched on alone sounds nothing
-        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophySound: true));
+        AppSettings.Save(Path.Combine(save, AppSettings.FileName), new AppSettingsData(TrophySound: true, Enhance4K: enhance4K));
         (code, log) = Run(save, "--lang", "en", "--script", $"{ToConfig};990:shot=before;1000:trophy=14;1001:trophies=20;1040:log;1040:shot=quiet;1100:quit", "--shot-dir", save);
         Assert.Equal(0, code);
+        Assert.Contains(enhance4K ? "render: 3840 x 2160" : "render: 1920 x 1080", log, StringComparison.Ordinal);
         Assert.Contains("[   1000] trophy 14 earned (no message: Notify is off)", log, StringComparison.Ordinal);
         Assert.Contains("[   1001] trophies from the save's progress: 20 (no message: Notify is off)", log, StringComparison.Ordinal);
         Assert.Equal("-", TrophyField(log, 1040));

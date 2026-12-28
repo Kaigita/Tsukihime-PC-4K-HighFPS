@@ -57,7 +57,7 @@ public sealed partial class AppServices
                 break;
         }
 
-        Commit();
+        SaveConfigChange(change);
     }
 
     private void ApplySoundConfig()
@@ -83,7 +83,7 @@ public sealed partial class AppServices
     private float MovieVolume() => Host.Config.MusicMute != 0 ? 0f : Math.Clamp(Host.Config.MusicVolumeCopy / 100f, 0f, 1f);
 
     /// <inheritdoc/>
-    public void CommitSystemData() => Commit();
+    public void CommitSystemData() => Commit(quitting: false, closingMenu: true);
 
     /// <inheritdoc/>
     public int Global(int index) => (uint)index < Vars.GCount ? Host.Vars.GetG(index) : 0;

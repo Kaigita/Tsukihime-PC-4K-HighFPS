@@ -12,6 +12,14 @@ public sealed class GameTextureProvider(IGameData data, TextureCache cache)
     /// <summary>The tile number that selects the whole sheet of a UI picture (the sheet's tiles assembled into one texture).</summary>
     public const int WholeSheet = -1;
 
+    /// <summary>
+    /// The stage emits one full-UV quad per RULE_nn transition or layer wipe. Its
+    /// (allpac3, MASK_TOP + n, 0) reference denotes the whole picture, including the
+    /// right and bottom partial tiles. These entries are reserved for masks.
+    /// </summary>
+    public static bool IsTransitionRule(in TextureRef key) => key is
+        { Kind: TextureKind.PictureTile, A: 4, B: >= 86 and <= 134, C: 0, D: 0 };
+
     private readonly Dictionary<(int Archive, int Entry), Picture?> _pictures = [];
     private readonly Dictionary<(UiSet, Language, int), Picture> _sheets = [];
     private readonly Dictionary<(Language, int), FontPage> _fonts = [];
@@ -54,6 +62,12 @@ public sealed class GameTextureProvider(IGameData data, TextureCache cache)
             case TextureKind.PictureTile:
             {
                 Picture? pic = PictureOf(key.A, key.B);
+                if (pic is not null && IsTransitionRule(key))
+                {
+                    cache.Upload(key, pic.Width, pic.Height, Assemble(pic));
+                    return true;
+                }
+
                 PictureTile? tile = pic?.Tiles.FirstOrDefault(t => t.Index == k.C);
                 if (tile is null || tile.Flags == TileFlags.Empty)
                 {

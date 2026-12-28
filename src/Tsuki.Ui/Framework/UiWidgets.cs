@@ -147,8 +147,8 @@ public static class UiWidgets
                         i++;
                     }
 
-                    PromptItem[] items = style == PromptStyle.Keyboard ? PromptBindings.Keyboard(use, word, guide != GuidePrompt) : PromptBindings.Xbox(use);
-                    if (items.Length > 0)
+                    IReadOnlyList<PromptItem> items = p.GuideItems(use, word, guide != GuidePrompt);
+                    if (items.Count > 0)
                     {
                         x += UiPrompts.Draw(p, items, x, ((445f + dy) * k) - 2f, 1f) + 10f;
                     }

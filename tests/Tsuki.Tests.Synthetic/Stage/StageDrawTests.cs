@@ -627,6 +627,24 @@ public sealed class StageDrawTests
     }
 
     [Fact]
+    public void LookAheadPrefetchesDistinctLayerAndScreenWipesWithoutTouchingTheScene()
+    {
+        StageRuntime rt = Stage();
+        var scan = rt.BeginLookAhead();
+        var tiles = new List<TextureRef>();
+        var done = new HashSet<(int Pic, int Key)>();
+        Assert.False(scan.Feed(StageKit.Parse("_STTR(3,26,1);")));
+        Assert.True(scan.Feed(StageKit.Parse("_FADS(2,600,49);")));
+        scan.Flush(tiles, done);
+        Assert.Equal([TextureRef.ForPictureTile(4, 111, 0), TextureRef.ForPictureTile(4, 134, 0)], tiles);
+        scan.Feed(StageKit.Parse("_STTR(3,49);"));
+        scan.Feed(StageKit.Parse("_FADS(2,600,0);"));
+        scan.Flush(tiles, done);
+        Assert.Equal(2, tiles.Count);
+        Assert.DoesNotContain(Frame(rt, out _), c => c.Fx.Pass == QuadPass.Rule);
+    }
+
+    [Fact]
     public void TheLookAheadNamesThePicturesOfTheNextCommitsWithTheGradeTheirLayersWillHold()
     {
         StageRuntime rt = Stage();

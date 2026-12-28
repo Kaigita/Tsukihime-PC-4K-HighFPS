@@ -58,6 +58,129 @@ public sealed class SaveFileTests : IDisposable
     // -- round trips -----------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void CrcMatchesTheByteAlgorithmAtAllOffsetsAndTailLengths()
+    {
+        Assert.Equal(0xCBF43926u, SaveFile.Crc32.Compute("123456789"u8));
+        var data = new byte[4113];
+        new Random(423).NextBytes(data);
+        for (int offset = 0; offset < 8; offset++)
+        {
+            for (int length = 0; length < 80; length++)
+            {
+                foreach (int size in new[] { length, 4000 + length })
+                {
+                    ReadOnlySpan<byte> input = data.AsSpan(offset, size);
+                    uint crc = uint.MaxValue;
+                    foreach (byte b in input)
+                    {
+                        crc ^= b;
+                        for (int bit = 0; bit < 8; bit++)
+                        {
+                            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+                        }
+                    }
+
+                    Assert.Equal(~crc, SaveFile.Crc32.Compute(input));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void DeferredChecksumsNeverReadAMutatedSlotThumbnailOrConfiguration()
+    {
+        string file = Path.Combine(_dir, "save.dat");
+        SaveStore store = SampleStore();
+        var vars = new Vars();
+        store.SystemData.CaptureGlobalsFrom(vars);
+        byte[] expected = SaveFile.ToBytes(store);
+        Action save = SaveFile.PrepareCommit(file, store, vars);
+        store.GetThumbnail(0)!.Data.AsSpan().Fill(31);
+        store.SaveManual(0, SaveStoreTests.Staging(0x91), T0);
+        store.SystemData.Config.MusicVolume = 5;
+        vars.SetG(10, 987);
+        save();
+        Assert.Equal(expected, File.ReadAllBytes(file));
+        Assert.Equal(77, SaveFile.FromBytes(expected).SystemData.Config.MusicVolume);
+    }
+
+    [Fact]
+    public void InvalidThumbnailOrOversizedStoreCannotDisplaceEitherGoodGeneration()
+    {
+        string file = Path.Combine(_dir, "save.dat");
+        SaveStore store = SampleStore();
+        SaveFile.WriteAtomic(file, SampleStore(false));
+        SaveFile.WriteAtomic(file, store);
+        byte[] initial = File.ReadAllBytes(file);
+        byte[] backup = File.ReadAllBytes(file + ".bak");
+        var staging = SaveStoreTests.Staging(1);
+        store.SaveManual(1, staging, T0, new SlotThumbnail(1, []));
+        Assert.Throws<ArgumentException>(() => SaveFile.WriteAtomic(file, store));
+        Assert.Throws<ArgumentException>(() => SaveFile.PrepareCommit(file, store, new Vars()));
+
+        // Reusing one immutable thumbnail exercises the size check without a huge fixture.
+        var large = new SlotThumbnail(1, new byte[8 * 1024 * 1024]);
+        for (int slot = 0; slot < 32; slot++)
+        {
+            store.SaveManual(slot, staging, T0, large);
+        }
+
+        Assert.Throws<ArgumentException>(() => SaveFile.WriteAtomic(file, store));
+        Assert.Throws<ArgumentException>(() => SaveFile.PrepareCommit(file, store, new Vars()));
+        Assert.Equal(initial, File.ReadAllBytes(file));
+        Assert.Equal(backup, File.ReadAllBytes(file + ".bak"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void UnreadableSlotOrLatestIndexCannotReplaceAGoodSave()
+    {
+        string file = Path.Combine(_dir, "save.dat");
+        SaveFile.WriteAtomic(file, SampleStore());
+        byte[] good = File.ReadAllBytes(file);
+        foreach (Action<SaveStore> damage in new Action<SaveStore>[]
+        {
+            s => s.GetSlot(0)!.Date = default,
+            s => s.GetSlot(5)!.HasStateB = 2,
+            s => s.GetSlot(0)!.StateA.Serial = -1,
+            s => s.SystemData.Block.LatestSlot = SaveStore.QuickSlot,
+        })
+        {
+            SaveStore store = SampleStore();
+            damage(store);
+            Assert.Throws<SaveFormatException>(() => SaveFile.WriteAtomic(file, store));
+            Assert.Throws<SaveFormatException>(() => SaveFile.PrepareCommit(file, store, new Vars()));
+            Assert.Throws<SaveFormatException>(() => SaveFile.CommitIfChanged(file, store, new Vars()));
+            Assert.Equal(good, File.ReadAllBytes(file));
+            Assert.Equal([file], Directory.GetFiles(_dir));
+        }
+    }
+
+    [Fact]
+    public void ClosingAMenuOrQuittingPreservesTheLastDifferentBackupAndChecksEveryByte()
+    {
+        string file = Path.Combine(_dir, "save.dat");
+        var vars = new Vars();
+        SaveStore store = SampleStore();
+        SaveFile.CommitIfChanged(file, store, vars);
+        Assert.False(File.Exists(file + ".bak"));
+        byte[] initial = File.ReadAllBytes(file);
+        // A change late in a record, with the same length and system block.
+        store.GetThumbnail(0)!.Data[^1] ^= 1;
+        SaveFile.CommitIfChanged(file, store, vars);
+        byte[] current = File.ReadAllBytes(file);
+        Assert.NotEqual(initial, current);
+        Assert.Equal(initial, File.ReadAllBytes(file + ".bak"));
+        SaveFile.CommitIfChanged(file, store, vars);
+        Assert.Equal(initial, File.ReadAllBytes(file + ".bak"));
+        Assert.Equal(current, File.ReadAllBytes(file));
+        vars.SetG(10, 987);
+        SaveFile.CommitIfChanged(file, store, vars);
+        Assert.Equal(current, File.ReadAllBytes(file + ".bak"));
+        Assert.Equal(987, SaveFile.FromBytes(File.ReadAllBytes(file)).SystemData.Block.GetG(10));
+    }
+
+    [Fact]
     public void BytesRoundTrip()
     {
         SaveStore store = SampleStore();

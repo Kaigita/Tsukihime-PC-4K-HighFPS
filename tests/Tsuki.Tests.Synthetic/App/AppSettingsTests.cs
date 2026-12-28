@@ -36,6 +36,135 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void LegacyResolutionKeyDoesNotControlRenderingOrChangeOtherPreferences()
+    {
+        const string existing = "window=1920x1080\ntrophy_notice=on";
+        var settings = AppSettings.Parse(existing);
+        Assert.Equal(settings, AppSettings.Parse(existing + "\nrender_4k=off"));
+        Assert.Equal(settings, AppSettings.Parse(existing + "\nrender_4k=on"));
+        Assert.DoesNotContain("render_4k", AppSettings.Format(settings), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("render_4k=on\nrender_height=2160\nframe_limit=auto")]
+    [InlineData("render_height=1080\nframe_limit=120")]
+    [InlineData("enhance_4k=maybe\nhigh_frame_rate=unknown\nframe_limit=1000")]
+    [InlineData("enhance_4k=off\nhigh_frame_rate=off\nframe_limit=240")]
+    public void NeitherDefaultsNorLegacyKeysEnableAnEnhancement(string ini)
+    {
+        var settings = AppSettings.Parse(ini);
+        Assert.Equal(1, settings.RenderScale);
+        Assert.Equal(60f, settings.LimitRefresh(160f));
+        Assert.Equal(59.94f, settings.LimitRefresh(59.94f));
+        Assert.Equal(settings, AppSettings.Parse(AppSettings.Format(settings)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(61)]
+    [InlineData(75)]
+    [InlineData(90)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(160)]
+    [InlineData(165)]
+    [InlineData(237)]
+    [InlineData(240)]
+    public void SwitchesAreIndependentAndTheirCapSurvivesGameAndLauncherWrites(int? limit)
+    {
+        string path = Path.Combine(_dir, AppSettings.FileName);
+        foreach (bool uhd in new[] { false, true })
+        {
+            foreach (bool high in new[] { true, false })
+            {
+                Assert.True(AppSettings.SaveGraphics(path, s => s with { Enhance4K = uhd, HighFrameRate = high, FrameLimit = limit }));
+                Assert.True(AppSettings.Update(path, s => s with { WindowWidth = 1280, WindowHeight = 720, RememberedFullscreen = false }));
+                var saved = AppSettings.Load(path);
+                Assert.Equal((1280, 720), saved.WindowSize);
+                Assert.False(saved.RememberedFullscreen);
+                Assert.Equal(uhd ? 2 : 1, saved.RenderScale);
+                Assert.Equal(high, saved.HighFrameRate);
+                Assert.Equal(limit, saved.FrameLimit);
+                int cap = high ? limit ?? 240 : 60;
+                foreach (float hz in new[] { 59.94f, 60f, 75f, 89.91f, 119.88f, 144f, 160f, 165f, 239.76f, 240f, 360f })
+                {
+                    Assert.Equal(Math.Min(hz, cap), saved.LimitRefresh(hz));
+                }
+
+                Assert.Equal(60f, saved.LimitRefresh(float.NaN));
+                Assert.Equal(60f, saved.LimitRefresh(float.PositiveInfinity));
+                Assert.Equal(60f, saved.LimitRefresh(0f));
+                Assert.Equal(saved, AppSettings.Parse(AppSettings.Format(saved)));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("60")]
+    [InlineData("241")]
+    [InlineData("0")]
+    [InlineData("-90")]
+    [InlineData("144.1")]
+    [InlineData("144 Hz")]
+    [InlineData("99999999999999999")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void FrameLimitFieldRejectsOutOfBoundsAndMalformedEntries(string? text)
+    {
+        Assert.False(AppSettings.TryFrameLimit(text, out int? value));
+        Assert.Null(value);
+        Assert.Null(AppSettings.Parse("frame_limit=" + text).FrameLimit);
+    }
+
+    [Fact]
+    public void LauncherUpdatesOnlyEnhancementsMergingTheLatestPreferenceAndCanClearACap()
+    {
+        string path = Path.Combine(_dir, AppSettings.FileName);
+        const string kept = "# user comment\nother=1\nwindow=1920x1080\nlanguage=zc\ntrophy_notice=on\ndisplay_mode=fullscreen\n";
+        File.WriteAllText(path, kept + " frame_limit = 120\nFrame_Limit=144\nrender_height=1080\nrender_4k=on\n");
+        Assert.True(AppSettings.SaveGraphics(path, s => s with { Enhance4K = true }));
+        Assert.Equal(kept + "enhance_4k=on\nframe_limit=144\n", File.ReadAllText(path));
+        Assert.Equal(60f, AppSettings.Load(path).LimitRefresh(165));
+        Assert.True(AppSettings.SaveGraphics(path, s => s with { HighFrameRate = true }));
+        Assert.Equal(144f, AppSettings.Load(path).LimitRefresh(165));
+        Assert.True(AppSettings.SaveGraphics(path, s => s with { FrameLimit = null }));
+        Assert.Equal(kept + "enhance_4k=on\nhigh_frame_rate=on\nframe_limit=auto\n", File.ReadAllText(path));
+        Assert.Null(AppSettings.Load(path).FrameLimit);
+        Assert.Equal(240f, AppSettings.Load(path).LimitRefresh(360));
+        Assert.True(AppSettings.Load(path).RememberedFullscreen);
+        Assert.True(AppSettings.Load(path).TrophyNotice);
+        Assert.Null(AppSettings.Parse("frame_limit=120\nFRAME_LIMIT=Auto").FrameLimit);
+        Assert.Equal(165, AppSettings.Parse("frame_limit= 165 ").FrameLimit);
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void LauncherRefusesUnsupportedChoicesAndUnreadableFiles()
+    {
+        string path = Path.Combine(_dir, AppSettings.FileName);
+        File.WriteAllText(path, "# keep this\n");
+        Assert.False(AppSettings.SaveGraphics(path, s => s with { FrameLimit = 241 }));
+        Assert.False(AppSettings.SaveGraphics(path, s => s with { FrameLimit = 60 }));
+        Assert.False(AppSettings.SaveGraphics(_dir, s => s with { Enhance4K = true }));
+        Assert.Equal("# keep this\n", File.ReadAllText(path));
+        Assert.False(File.Exists(_dir + ".tmp"));
+    }
+
+    [Fact]
+    public void Native4KThumbnailKeepsTheLastBlockAndOriginalSaveDimensions()
+    {
+        byte[] frame = new byte[3840 * 2160 * 4];
+        for (int y = 2148; y < 2160; y++)
+            Array.Fill(frame, (byte)255, ((y * 3840) + 3828) * 4, 12 * 4);
+        byte[] thumb = ThumbnailCodec.Downscale(frame, 3840, 2160);
+        Assert.Equal(320 * 180 * 4, thumb.Length);
+        Assert.Equal(255, thumb[^4]);
+        Assert.Equal(0, thumb[^8]);
+        Assert.Equal(thumb, ThumbnailCodec.Decode(ThumbnailCodec.Encode(320, 180, thumb))!.Value.Rgba);
+    }
+
+    [Fact]
     public void FormatAndParseAreInverse()
     {
         foreach (PromptSetting s in Enum.GetValues<PromptSetting>())

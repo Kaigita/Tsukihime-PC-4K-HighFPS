@@ -210,7 +210,21 @@ public sealed partial class AppServices
     }
 
     /// <inheritdoc/>
-    public bool QuickSave()
+    public bool QuickSave() => StageQuickSave() && Commit();
+
+    /// <inheritdoc/>
+    public void RequestQuickSave(Action onSaved)
+    {
+        ArgumentNullException.ThrowIfNull(onSaved);
+        if (StageQuickSave())
+        {
+            QueueCommit(onSaved);
+        }
+    }
+
+    // The slot and its thumbnail describe this tick. F9 sees the new slot
+    // immediately, even when a previous file replacement is still finishing.
+    private bool StageQuickSave()
     {
         if (SavingDisabled || _frame - _lastQuickSave < QuickSaveCooldownFrames)
         {
@@ -224,7 +238,7 @@ public sealed partial class AppServices
 
         _lastQuickSave = _frame;
         SlotsChanged();
-        return Commit();
+        return true;
     }
 
     /// <inheritdoc/>

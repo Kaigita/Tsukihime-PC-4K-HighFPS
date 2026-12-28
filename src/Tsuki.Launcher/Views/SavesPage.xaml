@@ -53,7 +53,7 @@
             <Button Content="Open backups folder" Style="{StaticResource LinkButton}" Command="{Binding OpenBackupsFolderCommand}" HorizontalAlignment="Right"/>
           </Grid>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,8"/>
-          <TextBlock Text="No backups yet. Press Back up now to make the first one." Margin="0,8,0,4">
+          <TextBlock Text="No backups yet." Margin="0,8,0,4">
             <TextBlock.Style>
               <Style TargetType="TextBlock" BasedOn="{StaticResource Muted}">
                 <Setter Property="Visibility" Value="Collapsed"/>
@@ -92,7 +92,7 @@
         <StackPanel>
           <local:TrackedText Text="IMPORT A PS4 SAVE" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
-          <TextBlock Style="{StaticResource Muted}" MaxWidth="660"
+          <TextBlock Style="{StaticResource Muted}" MaxWidth="660" Visibility="{Binding MaintenanceVisibility}"
                      Text="Bring your progress over from a PS4 or from shadPS4: the 4 MiB save image (savedata000). The file is only read, never changed. It replaces save.dat after your current save has been backed up."/>
           <Grid Margin="0,16,0,0">
             <Grid.ColumnDefinitions>

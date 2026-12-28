@@ -29,14 +29,24 @@ public partial class HeroView : UserControl
 
     private void PlaceArt()
     {
-        if (Art.Source is not BitmapSource bitmap || Frame.ActualWidth <= 0)
+        if (Frame.ActualWidth <= 0 || Frame.ActualHeight <= 0)
         {
             return;
         }
 
-        double width = Frame.ActualWidth * ArtScale;
+        Logo.Width = Math.Min(400, Math.Min(Frame.ActualWidth * 0.53, Frame.ActualHeight * 3.1));
+        if (Art.Source is not BitmapSource bitmap)
+        {
+            return;
+        }
+
+        double width = Math.Min(Frame.ActualWidth * ArtScale, Frame.ActualHeight * 6.4);
         Art.Width = width;
         Art.Height = width * bitmap.PixelHeight / bitmap.PixelWidth;
-        Art.Margin = new Thickness(Frame.ActualWidth * ArtShift, 0, 0, 0);
+        // Keep the moon centred when the launcher is narrow or maximised.
+        double top = Math.Clamp(Frame.ActualHeight * 0.5 - width * 0.147,
+            Math.Min(0, Frame.ActualHeight - Art.Height), 0);
+        double left = Math.Max(Frame.ActualWidth * ArtShift, Frame.ActualWidth * 0.74 - width * 0.5);
+        Art.Margin = new Thickness(left, top, 0, 0);
     }
 }

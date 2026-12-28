@@ -37,7 +37,7 @@
               </StackPanel>
             </ListBoxItem>
           </ListBox>
-          <TextBlock Style="{StaticResource Muted}" Margin="2,14,0,0"
+          <TextBlock Style="{StaticResource Muted}" Margin="2,14,0,0" Visibility="{Binding MaintenanceVisibility}"
                      Text="Takes effect the next time the game starts. Inside the game, Config also switches the language at once. A language your copy of the game does not carry is not offered."/>
         </StackPanel>
       </Border>
@@ -50,7 +50,7 @@
             <TextBlock Style="{StaticResource IconText}" Text="&#xE767;" FontSize="22" Foreground="{StaticResource MoonPaleBrush}" VerticalAlignment="Top" Margin="0,2,16,0"/>
             <StackPanel>
               <TextBlock Text="Change volumes in the game's Config" Style="{StaticResource RowTitle}"/>
-              <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" MaxWidth="560"
+              <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" MaxWidth="560" Visibility="{Binding MaintenanceVisibility}"
                          Text="Music, sound effects, system sounds and voices are saved with your progress, so they are set in the game itself: open the system menu (Esc), then Config."/>
             </StackPanel>
           </StackPanel>

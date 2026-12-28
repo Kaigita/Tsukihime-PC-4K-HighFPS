@@ -93,7 +93,7 @@ public sealed class StagingPool
                         break;
                     }
 
-                    if (_outstandingBytes + _freeBytes + size <= BudgetBytes || _outstandingBytes == 0)
+                    if (_outstandingBytes + size <= BudgetBytes || _outstandingBytes == 0)
                     {
                         // Make room by dropping free buffers of other sizes.
                         foreach (Stack<byte[]> other in _free.Values)

@@ -212,12 +212,20 @@ public sealed class OverlayFrameTests
         Assert.Equal(Scene, At(c.Read(c.Picture), CornerX, CornerY));
         Assert.Equal(Notice, At(c.Read(c.Frame), CornerX, CornerY));
 
+        (byte[] fullSize, bool nativeBottomUp) = c.ReadForScreenshot(W, H);
+        Assert.False(nativeBottomUp);
+        Assert.Equal(Scene, At(fullSize, CornerX, CornerY));
+        Assert.Equal(Notice, At(c.Read(c.Frame), CornerX, CornerY));
+
         // the window: 320 x 180, so the corner's point is at a sixth of its place
         (int ww, int wh) = (320, 180);
         (int wx, int wy) = (CornerX / 6, CornerY / 6);
         c.Present(ww, wh);
         Assert.Equal(Notice, At(c.ReadWindow(ww, wh), wx, wy, ww));                      // what the window shows
         byte[] picture = c.ReadPicture(ww, wh);
+        (byte[] raw, bool windowBottomUp) = c.ReadForScreenshot(ww, wh);
+        Assert.True(windowBottomUp);
+        Assert.Equal(Scene, At(raw, wx, wh - 1 - wy, ww));
         Assert.Equal(Scene, At(picture, wx, wy, ww));
         Assert.Equal(Scene, At(picture, 160, 90, ww));
         Assert.All(Enumerable.Range(0, picture.Length / 4), i => Assert.Equal(255, picture[(i * 4) + 3]));

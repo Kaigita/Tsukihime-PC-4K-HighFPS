@@ -5,6 +5,7 @@ using Tsuki.Engine.Contracts;
 using Tsuki.Engine.Stage;
 using Tsuki.Media.Movie;
 using Tsuki.Platform;
+using Tsuki.Render.Compositor;
 using Tsuki.Render.Gl;
 using Tsuki.Render.Grade;
 using Tsuki.Render.Textures;
@@ -42,6 +43,90 @@ public sealed class TextureFeederTests
 
         list.Seal();
         return list;
+    }
+
+    [GameDataFact]
+    public void AllRulesReachTheGpuUncutAndThe4kWipeSamplesTheWholeImage()
+    {
+        using GameWindow window = GameWindow.Create(new WindowOptions("4K rules", 64, 64, Hidden: true, Resizable: false, SwapInterval: 0));
+        GlDevice device = GlDevice.Create(window.GetProcAddress);
+        using var cache = new TextureCache(device.Gl, 24L << 20);
+        using var feeder = new TextureFeeder(Source, cache);
+        using var c = new GpuCompositor(device.Gl, 3840, 2160);
+        var renderer = new DisplayListExecutor(c, cache, 2);
+        for (int i = 1; i <= 49; i++)
+        {
+            var key = TextureRef.ForPictureTile(4, 85 + i, 0);
+            byte[] source = GameTextureProvider.Assemble(Source.Picture(key.A, key.B));
+            float invert = i % 2;
+            var list = new DisplayList();
+            list.Reset(i);
+            list.Add(Quads.Textured(key, 0, 0, 1920, 1080, 0, 0, 1, 1, Quads.White(), 0, 0)
+                with { Fx = QuadFx.ForRule(0, 1, invert) });
+            list.Seal();
+            feeder.Prefetch(new[] { key });
+            Assert.Equal(0, feeder.EnsureResident(list, TimeSpan.FromSeconds(10)));
+            Assert.True(source.AsSpan().SequenceEqual(cache.ReadBack(key)), $"GPU texture mismatch in rule {i}");
+            Assert.Equal(0, renderer.Execute(list).MissingTextures);
+            byte[] frame = c.Read(c.Frame);
+            // Check each corner, internal tile boundaries and a grid in all twenty cells.
+            int Red(int x, int y) => source[(Math.Clamp(y, 0, 1079) * 1920 + Math.Clamp(x, 0, 1919)) * 4];
+            for (int y = 0; y <= 2176; y += 32)
+            for (int x = 0; x <= 3840; x += 32)
+            for (int side = -1; side <= 0; side++)
+            {
+                int px = Math.Clamp(x + side, 0, 3839);
+                int py = Math.Clamp(y + side, 0, 2159);
+                int a = px / 2, b = py / 2;
+                int u = a + (px % 2 == 0 ? -1 : 1), v = b + (py % 2 == 0 ? -1 : 1);
+                double m = (9 * Red(a, b) + 3 * Red(u, b) + 3 * Red(a, v) + Red(u, v)) / (16.0 * 255);
+                int wanted = (int)Math.Round(255 * Math.Abs(invert - m * m * (3 - 2 * m)));
+                Assert.InRange(Math.Abs(frame[4 * (py * 3840 + px)] - wanted), 0, 2);
+            }
+        }
+
+        Assert.Null(feeder.Fault);
+        Assert.Null(device.TakeError());
+    }
+
+    [GameDataFact]
+    public void AReopenedMovieWithTheSamePtsDoesNotReuseThePreviousClip()
+    {
+        using GameWindow window = GameWindow.Create(new WindowOptions("movie", 64, 64, Hidden: true, Resizable: false, SwapInterval: 0));
+        GlDevice device = GlDevice.Create(window.GetProcAddress);
+        using var cache = new TextureCache(device.Gl, 32L << 20);
+        using var feeder = new TextureFeeder(Source, cache);
+        TextureRef movie = TextureRef.ForMovieFrame(3);
+        VideoFrame? current = null;
+        feeder.MovieFrames = _ => current;
+        byte[] Read()
+        {
+            Assert.Equal(0, feeder.EnsureResident(ListOf(movie), TimeSpan.Zero));
+            return cache.ReadBack(movie);
+        }
+        VideoFrame Frame(byte y)
+        {
+            var f = new VideoFrame(8, 4);
+            Array.Fill(f.Y, y);
+            Array.Fill(f.U, (byte)128);
+            Array.Fill(f.V, (byte)128);
+            return f;
+        }
+
+        Assert.Equal(new byte[4], Read());
+        Assert.True(feeder.WaitingForMovie);
+        current = Frame(235);
+        Assert.InRange((int)Read()[0], 254, 255);
+        Assert.False(feeder.WaitingForMovie);
+        Assert.InRange((int)Read()[0], 254, 255);
+        Assert.Equal(1, feeder.Stats.MovieUploads);
+        current = Frame(16);
+        Assert.Equal(0, Read()[0]);
+        Assert.Equal(2, feeder.Stats.MovieUploads);
+        current = null;
+        Assert.Equal(new byte[4], Read());
+        Assert.True(feeder.WaitingForMovie);
+        Assert.Null(device.TakeError());
     }
 
     [GameDataFact]

@@ -82,24 +82,28 @@ public static class BlockDraw
     public static (float[] Xs, float[] Ys, float Total) LineOffsets(TextBlock block, float x, float y, int drawFlags = Always)
     {
         ArgumentNullException.ThrowIfNull(block);
+        float[] xs = new float[block.NLines], ys = new float[block.NLines];
+        return (xs, ys, WriteLineOffsets(block, x, y, drawFlags, xs, ys));
+    }
+
+    private static float WriteLineOffsets(TextBlock block, float x, float y, int drawFlags, Span<float> xs, Span<float> ys)
+    {
         int nl = block.NLines;
         float lead = block.Leading;
         float acc = 0f;
-        var ys = new float[nl];
         for (int i = 0; i < nl; i++)
         {
             ys[i] = acc + y;
-            acc += lead + (i < TextBlock.LineSlots ? block.LineHeight[i] : 0f);
+            acc += lead + (i < block.LineHeight.Length ? block.LineHeight[i] : 0f);
         }
 
         int flags = drawFlags | block.Flags;
-        var xs = new float[nl];
         if ((flags & Center) != 0)
         {
             float wa = block.WidthArg;
             for (int i = 0; i < nl; i++)
             {
-                xs[i] = (wa - block.LineWidth[i]) * 0.5f + x;
+                xs[i] = (wa - (i < block.LineWidth.Length ? block.LineWidth[i] : 0f)) * 0.5f + x;
             }
         }
         else if ((flags & Right) != 0)
@@ -107,12 +111,12 @@ public static class BlockDraw
             float x0 = block.WidthArg + x;
             for (int i = 0; i < nl; i++)
             {
-                xs[i] = x0 - block.LineWidth[i];
+                xs[i] = x0 - (i < block.LineWidth.Length ? block.LineWidth[i] : 0f);
             }
         }
         else
         {
-            Array.Fill(xs, x);
+            xs.Fill(x);
         }
 
         if ((flags & (VCenter | Bottom)) != 0)
@@ -129,11 +133,11 @@ public static class BlockDraw
             }
         }
 
-        return (xs, ys, acc);
+        return acc;
     }
 
     /// <summary>Redaction-bar pictures (VA 0xC9401..0xC9732): (tex, u0, v0, u1, v1) for every record.</summary>
-    private static (int Tex, int U0, int V0, int U1, int V1)[] SubstituteBars(GlyphRecord[] recs, float head)
+    private static void SubstituteBars(GlyphRecord[] recs, float head, Span<(int, int, int, int, int)> output)
     {
         int count = 0;
         foreach (var r in recs)
@@ -146,7 +150,6 @@ public static class BlockDraw
 
         int n = Math.Min(count, 21);
         int baseK = n >= 2 ? (n - 2) * (n - 3) / 2 + 2 * n - 3 : 0;
-        var output = new (int, int, int, int, int)[recs.Length];
         int kI = 0;
         for (int i = 0; i < recs.Length; i++)
         {
@@ -171,8 +174,6 @@ public static class BlockDraw
 
             output[i] = (t, u0, v0, u1, v1);
         }
-
-        return output;
     }
 
     /// <summary>
@@ -188,12 +189,29 @@ public static class BlockDraw
         Contracts.Language lang = Contracts.Language.Ja, (int R, int G, int B)? outlineRgb = null)
     {
         ArgumentNullException.ThrowIfNull(block);
+        return WriteQuads(new List<Quad>(block.Records.Length * 2), block, x, y, drawFlags, alpha, head, tail, textFade,
+            outlineOption, instantOption, lang, outlineRgb);
+    }
+
+    /// <summary>Rebuild a caller-owned list. Only the storage survives between draws.</summary>
+    public static List<Quad> WriteQuads(
+        List<Quad> output, TextBlock block, float x, float y, int drawFlags, double alpha, double head, double tail,
+        double textFade, bool outlineOption, bool instantOption, Contracts.Language lang, (int R, int G, int B)? outlineRgb = null)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(output);
+        output.Clear();
         int flags = drawFlags | block.Flags;
-        (float[] xs, float[] ys, _) = LineOffsets(block, x, y, flags);
+        int lines = block.NLines;
+        Span<float> xs = (uint)lines <= 64 ? stackalloc float[lines] : new float[lines];
+        Span<float> ys = (uint)lines <= 64 ? stackalloc float[lines] : new float[lines];
+        WriteLineOffsets(block, x, y, flags, xs, ys);
         float hF = (float)head;
         float tF = (float)tail;
-        var subs = SubstituteBars(block.Records, hF);
-        var output = new List<Quad>(block.Records.Length * 2);
+        int count = block.Records.Length;
+        Span<(int, int, int, int, int)> subs = count <= 128
+            ? stackalloc (int, int, int, int, int)[count] : new (int, int, int, int, int)[count];
+        SubstituteBars(block.Records, hF, subs);
         bool wantOutline = (flags & Outline) != 0 && outlineOption;
         var (outR, outG, outB) = outlineRgb ?? (0, 0, 0);
         for (int ri = 0; ri < block.Records.Length; ri++)

@@ -295,6 +295,7 @@ public sealed partial class LauncherModel
     /// <returns>True when the page shows something new.</returns>
     public async Task<bool> PollAchievementsAsync()
     {
+        RefreshGameState();
         bool settings = await FollowProfileAsync();
         bool achievements = await ReadAchievementsAsync(force: false);
         return settings || achievements;

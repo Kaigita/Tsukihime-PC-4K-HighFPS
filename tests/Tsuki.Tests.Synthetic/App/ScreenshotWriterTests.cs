@@ -79,8 +79,10 @@ public sealed class ScreenshotWriterTests : IDisposable
         Assert.Equal(Path.Combine(_dir, "Tsukihime_2026-10-30_21-15-04-3.png"), w.NextPath());
     }
 
-    [Fact]
-    public void SaveWritesThePictureAtItsOwnSizeOffTheCallingThreadAndReportsIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveWritesThePictureAtItsOwnSizeOffTheCallingThreadAndReportsIt(bool bottomUp)
     {
         var w = new ScreenshotWriter(_dir, () => new DateTime(2026, 1, 2, 3, 4, 5));
         const int width = 320;
@@ -94,8 +96,9 @@ public sealed class ScreenshotWriterTests : IDisposable
             rgba[i + 3] = 0;                                             // the back buffer's alpha: thrown away
         }
 
-        rgba[(((5 * width) + 7) * 4) + 0] = 250;                         // one red pixel at (7, 5), rows top-down
-        string path = w.Save(width, height, rgba);
+        int redRow = bottomUp ? height - 6 : 5;
+        rgba[((redRow * width) + 7) * 4] = 250;
+        string path = w.Save(width, height, rgba, bottomUp);
         Assert.True(w.WaitAll(TimeSpan.FromSeconds(10)));
         Assert.True(w.TryTakeResult(out ScreenshotResult r));
         Assert.True(r.Saved, r.Error);

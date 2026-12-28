@@ -17,7 +17,7 @@
             <ListBoxItem Content="PlayStation"/>
             <ListBoxItem Content="Xbox"/>
           </ListBox>
-          <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" MaxWidth="640"
+          <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" MaxWidth="640" Visibility="{Binding MaintenanceVisibility}"
                      Text="Auto shows key caps for the keyboard and mouse, the game's own PlayStation icons for a PlayStation pad and Xbox glyphs for any other pad, and follows the device you used last. The other three keep one style."/>
         </StackPanel>
       </Border>
@@ -52,7 +52,7 @@
           </Grid>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,14"/>
           <TextBlock Text="{Binding ControllersText}" Style="{StaticResource RowTitle}" FontSize="13.5" TextWrapping="Wrap"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0"
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0" Visibility="{Binding MaintenanceVisibility}"
                      Text="Pads are detected at any time, also while the game runs. South button = decide, east = cancel, west = system menu, north = backlog, shoulders = auto and skip, triggers = rewind and fast-forward, start = quick save."/>
         </StackPanel>
       </Border>

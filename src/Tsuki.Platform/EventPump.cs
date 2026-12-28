@@ -54,6 +54,9 @@ public enum PlatformEventKind
 
     /// <summary>An audio device changed its format (<see cref="PlatformEvent.Device"/>). Linux and macOS only.</summary>
     AudioDeviceFormatChanged,
+
+    /// <summary>The platform has exposed or restored the window and needs its contents presented.</summary>
+    RedrawRequested,
 }
 
 /// <summary>One platform event.</summary>
@@ -104,11 +107,21 @@ public sealed unsafe class EventPump(GameWindow? window, GamepadSet? gamepads)
     {
         ArgumentNullException.ThrowIfNull(sink);
         int n = 0;
+        bool displayChanged = false;
         SDL_Event ev;
         while (SDL_PollEvent(&ev))
         {
             n++;
+            displayChanged |= (SDL_EventType)ev.type is SDL_EventType.SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED
+                or SDL_EventType.SDL_EVENT_DISPLAY_MOVED or SDL_EventType.SDL_EVENT_DISPLAY_REMOVED
+                or SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED or SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
+                or SDL_EventType.SDL_EVENT_WINDOW_RESTORED;
             Handle(ref ev, sink);
+        }
+
+        if (displayChanged)
+        {
+            window?.FitBorderless();
         }
 
         return n;
@@ -204,6 +217,10 @@ public sealed unsafe class EventPump(GameWindow? window, GamepadSet? gamepads)
             case SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 sink.Add(new PlatformEvent(PlatformEventKind.PixelSizeChanged, ev.window.data1, ev.window.data2));
                 break;
+            case SDL_EventType.SDL_EVENT_WINDOW_EXPOSED:
+            case SDL_EventType.SDL_EVENT_WINDOW_RESTORED:
+                sink.Add(new PlatformEvent(PlatformEventKind.RedrawRequested));
+                break;
             case SDL_EventType.SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
                 if (FullscreenFromEvents)
                 {
@@ -223,8 +240,9 @@ public sealed unsafe class EventPump(GameWindow? window, GamepadSet? gamepads)
             case SDL_EventType.SDL_EVENT_KEY_DOWN:
                 if (window != null && IsFullscreenHotkey(ev.key.key, ev.key.mod, ev.key.repeat))
                 {
+                    bool requested = !window.FullscreenRequested;
                     bool accepted = window.ToggleFullscreen();
-                    sink.Add(new PlatformEvent(PlatformEventKind.FullscreenToggled, Fullscreen: window.FullscreenRequested, Accepted: accepted));
+                    sink.Add(new PlatformEvent(PlatformEventKind.FullscreenToggled, Fullscreen: requested, Accepted: accepted));
                 }
                 else if (window != null && IsScreenshotHotkey(ev.key.key, ev.key.repeat))
                 {

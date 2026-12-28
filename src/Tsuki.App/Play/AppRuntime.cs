@@ -429,6 +429,10 @@ public sealed class AppRuntime
     /// </summary>
     public Func<(int Width, int Height, byte[] Rgba)?>? Grab { get; set; }
 
+    // Multiple logic steps can run before a swap during catch-up. In that case
+    // the previous step's display list is not the picture the GPU can supply.
+    internal bool PreviousFrameDrawn { get; set; } = true;
+
     /// <summary>Raised for lines the runtime wants logged.</summary>
     public event Action<string>? Logged;
 
@@ -457,7 +461,7 @@ public sealed class AppRuntime
             return true;
         }
 
-        BeginOverlay();
+        // A quit dialog can sit above an existing save menu. Leave that menu's clean frame intact.
         _closeDialog = Ui.Push(new ConfirmDialog(TitleScreen.QuitMessage, noFirst: true, yes =>
         {
             if (yes)
@@ -474,6 +478,9 @@ public sealed class AppRuntime
 
     /// <summary>Where the last step spent its time (verification mode: the hitch log names the part that was slow).</summary>
     public StepTimes LastTimes { get; private set; }
+
+    // The UI paints after the stage. Its transient draw indices are not object IDs.
+    internal int UiCommandStart { get; private set; }
 
     /// <summary>Opens the boot sequence: the autosave notice, then the title.</summary>
     public void Start()
@@ -509,7 +516,8 @@ public sealed class AppRuntime
         InputFrame input = raw;
         bool uiWasActive = Ui.Active;
         bool story = Services.StoryActive && Host.Phase == GamePhase.Running;
-        if (!story || !ReferenceEquals(Host, _thumbnailHost) || Host.RestoreCount != _thumbnailRestores)
+        bool sameStory = story && ReferenceEquals(Host, _thumbnailHost) && Host.RestoreCount == _thumbnailRestores;
+        if (!sameStory)
         {
             // another story, a load or a rewind: the page seen before is not this story's last page
             _storyThumbnail = null;
@@ -520,23 +528,24 @@ public sealed class AppRuntime
         }
 
         UpdateGesture(raw, story && !Ui.Active && !Host.ChoiceOpen && !Host.MovieActive);
-        if (story && !Ui.Active)
+        if (!uiWasActive)
         {
-            input = RouteStoryInput(raw);
-        }
-        else if (!Ui.Active)
-        {
+            // Only the overlay that captured a clean frame may use it. Quick saves and script saves
+            // from resumed play must sample the story again, even on the first input after closing.
             _heldThumbnail = null;
+            if (story)
+            {
+                input = RouteStoryInput(raw);
+            }
         }
 
         // the yes of a _SELA prompt: the save screen opens over the story (the dialog has faded out), and the script goes on once it is closed, saved or not
         if (_openSaveScreen && !Ui.Active)
         {
             _openSaveScreen = false;
-            BeginOverlay();
             // a chapter start is a black screen: the save made here shows the last page the player read, as a save from the system menu does (package K16)
             (int Width, int Height, byte[] Rgba)? bright = Frame - _brightThumbnailFrame <= BrightThumbnailAge ? _brightThumbnail : null;
-            _heldThumbnail = bright ?? _storyThumbnail ?? _heldThumbnail;
+            _heldThumbnail = bright ?? _storyThumbnail ?? CleanFrame();
             _promptSave = Ui.Push(new SaveLoadScreen(save: true));
         }
 
@@ -604,7 +613,13 @@ public sealed class AppRuntime
             }
 
             CopyFrozen(list);
-            NoteStoryFrame();
+            // Grab reads the last completed picture. On the tick a menu closes
+            // it still contains the menu; a seek can also change the story here.
+            if (sameStory && PreviousFrameDrawn && !uiWasActive && !Ui.Active
+                && ReferenceEquals(Host, _thumbnailHost) && Host.RestoreCount == _thumbnailRestores)
+            {
+                NoteStoryFrame();
+            }
         }
         else if (story && Ui.Active)
         {
@@ -663,6 +678,7 @@ public sealed class AppRuntime
 
         ShowFoundTrophiesOnTheTitle();
         long t4b = Stopwatch.GetTimestamp();
+        UiCommandStart = list.Count;
         Ui.Draw(list);
         _noticeInFrame = Ui is { HideToast: false, TrophyNotice.Alpha: > 0f };
         list.Seal();
@@ -750,6 +766,10 @@ public sealed class AppRuntime
     }
 
     private int _frozenSceneCount;
+
+    // CopyFrozen is the only writer. This ID survives refresh-rate changes,
+    // screenshots and skipped presentations while a menu covers the story.
+    internal long FrozenSceneFrame => _frozen.Frame;
 
     private void EndStory()
     {
@@ -929,13 +949,9 @@ public sealed class AppRuntime
             return Strip(input);
         }
 
-        if (!choice && !movie && ((pp & PadButtons.Triangle) != 0 || (sp & ShellActions.Backlog) != 0) && Services.Backlog.Count > 0)
+        if (!choice && !movie && ((pp & PadButtons.Triangle) != 0 || (sp & ShellActions.Backlog) != 0) && Ui.OpenBacklog())
         {
-            BeginOverlay();
-            if (Ui.OpenBacklog())
-            {
-                return Strip(input);
-            }
+            return Strip(input);
         }
 
         if (!choice && !movie && ((pp & PadButtons.Up) != 0 || (inTop && _topArmed)) && Services.PanelAllowed)
@@ -950,10 +966,7 @@ public sealed class AppRuntime
 
         if ((sp & ShellActions.QuickSave) != 0 && !movie)
         {
-            if (Services.QuickSave())
-            {
-                Ui.ShowBanner(BannerKind.QuickSave);
-            }
+            Ui.RequestQuickSave();
         }
 
         if ((sp & ShellActions.QuickLoad) != 0 && !movie && Services.HasQuickSave)

@@ -15,10 +15,13 @@ namespace Tsuki.Ui.Screens;
 /// </summary>
 public sealed class BacklogScreen : UiScreen
 {
+    // Beyond the original whole-row hit area, only visible text is clickable. Leave the scroll bar and margin alone.
+    private const float RowHitRight = 543f * UiMetrics.UnitX;
     private TextBlock[] _blocks = [];
     private (double X, double Y)[] _positions = [];
     private int _blocksFor = -1;
     private readonly UiScrollBar _bar = new();
+    private readonly List<Quad> _hitQuads = [];
     private int _page;
     private bool _jump;
     private int _jumpPage;
@@ -29,11 +32,21 @@ public sealed class BacklogScreen : UiScreen
         StartHidden();
     }
 
+    // The story is frozen under this screen. Keep the text, page indices and voice targets together until it closes.
+    // A preview may be pushed directly, without going through UiRoot.OpenBacklog.
+    private IReadOnlyList<BacklogPage>? _pages;
+    private IReadOnlyList<BacklogPage> Pages => _pages ??= Ctx.Services.Backlog;
+
+    internal BacklogScreen(IReadOnlyList<BacklogPage> pages) : this()
+    {
+        _pages = pages;
+    }
+
     /// <summary>The page shown: 0 is the newest.</summary>
     public int Page => _page;
 
     /// <summary>Number of pages.</summary>
-    public int Count => Ctx.Services.Backlog.Count;
+    public int Count => Pages.Count;
 
     /// <inheritdoc/>
     protected override float FadeInStep => 0.05f;
@@ -131,10 +144,15 @@ public sealed class BacklogScreen : UiScreen
             ReplayVoice(-1);
         }
 
-        if (input.Click && input.PointerActive && input.PointerX < 543f * 3f)
+        if (input.Click && input.PointerActive && input.PointerX < UiScrollBar.ZoneX)
         {
-            int msg = MessageAt(input.PointerY);
-            if (msg >= 0 && Ctx.Services.Backlog.Count > _page && Ctx.Services.Backlog[_page].Messages[msg].VoiceId >= 0)
+            int msg = MessageAt(input.PointerX, input.PointerY);
+            if (msg < 0 && input.PointerX >= RowHitRight)
+            {
+                return;
+            }
+
+            if (msg >= 0 && Pages.Count > _page && Pages[_page].Messages[msg].VoiceId >= 0)
             {
                 ReplayVoice(msg);
             }
@@ -151,7 +169,7 @@ public sealed class BacklogScreen : UiScreen
 
     private void ReplayVoice(int message)
     {
-        IReadOnlyList<BacklogPage> pages = Ctx.Services.Backlog;
+        IReadOnlyList<BacklogPage> pages = Pages;
         if (_page >= pages.Count)
         {
             return;
@@ -167,7 +185,7 @@ public sealed class BacklogScreen : UiScreen
 
     private void AskJump()
     {
-        IReadOnlyList<BacklogPage> pages = Ctx.Services.Backlog;
+        IReadOnlyList<BacklogPage> pages = Pages;
         if (_page >= pages.Count || !pages[_page].Jumpable)
         {
             Ctx.Sound(UiSound.Buzzer);
@@ -186,21 +204,46 @@ public sealed class BacklogScreen : UiScreen
         }));
     }
 
-    private int MessageAt(float py)
+    private int MessageAt(float px, float py)
     {
         Layout();
-        float ty = py / (UiMetrics.Height / 344.7f);
-        for (int i = 0; i < _blocks.Length; i++)
+        float tx = px / (float)(UiMetrics.Width / Style.CanvasW);
+        float ty = py / (float)(UiMetrics.Height / Style.CanvasH);
+        int row = -1;
+        // Match rendered glyphs before falling back to the original row target. Ruby can sit above the
+        // row (even inside the previous row), and a continuation can share a baseline. Check topmost first.
+        for (int i = _blocks.Length - 1; i >= 0; i--)
         {
+            TextBlock block = _blocks[i];
             float top = (float)_positions[i].Y;
-            float bottom = top + _blocks[i].LineHeight.Take(Math.Max(1, _blocks[i].NLines)).Sum() + (_blocks[i].Leading * Math.Max(0, _blocks[i].NLines - 1));
-            if (ty >= top && ty < bottom)
+            if (px < RowHitRight && ty >= top)
             {
-                return i;
+                float bottom = top + (block.Leading * Math.Max(0, block.NLines - 1));
+                int lines = Math.Min(block.LineHeight.Length, Math.Max(1, block.NLines));
+                for (int line = 0; line < lines; line++)
+                {
+                    bottom += block.LineHeight[line];
+                }
+
+                if (ty < bottom)
+                {
+                    row = i;
+                }
+            }
+
+            BlockDraw.WriteQuads(_hitQuads, block, (float)_positions[i].X, top, Style.DrawFlags,
+                1.0, BlockDraw.RevealAll, BlockDraw.RevealAll, 1.0, true, false, Ctx.Language);
+            foreach (Quad q in _hitQuads)
+            {
+                if (q.Kind == QuadKind.Fill && q.Tex >= 0x21 && q.Alpha > 0 && tx >= q.X && tx < q.X + (q.U1 - q.U0 + 1) * q.Sx &&
+                    ty >= q.Y && ty < q.Y + (q.V1 - q.V0 + 1) * q.Sy)
+                {
+                    return i;
+                }
             }
         }
 
-        return -1;
+        return row;
     }
 
     private void Layout()
@@ -210,7 +253,7 @@ public sealed class BacklogScreen : UiScreen
             return;
         }
 
-        IReadOnlyList<BacklogPage> pages = Ctx.Services.Backlog;
+        IReadOnlyList<BacklogPage> pages = Pages;
         _blocksFor = _page;
         if (_page >= pages.Count)
         {
@@ -220,8 +263,18 @@ public sealed class BacklogScreen : UiScreen
         }
 
         IReadOnlyList<BacklogMessage> msgs = pages[_page].Messages;
-        _blocks = [.. msgs.Select((m, j) => Ctx.Text.Layout(m.Text, Style, 79 + Math.Min(j, 10)))];
-        _positions = MessageWindow.PagePositions(_blocks, Ctx.Language, [.. msgs.Select(m => m.BlankBefore)]);
+        // As in GameHost.CmdMessage, C847=63 moves back a line and @x resumes after the previous glyph.
+        // Let TextLayout handle wrapping and explicit @xNN positions. Never carry the pen across pages.
+        _blocks = new TextBlock[msgs.Count];
+        var blanks = new int[msgs.Count];
+        for (int i = 0; i < msgs.Count; i++)
+        {
+            float savedX = i == 0 ? 0f : MessageWindow.ContinueX(_blocks[i - 1]);
+            _blocks[i] = Ctx.Text.Layout(msgs[i].Text, Style, 79 + Math.Min(i, 10), savedX);
+            blanks[i] = msgs[i].BlankBefore;
+        }
+
+        _positions = MessageWindow.PagePositions(_blocks, Ctx.Language, blanks);
     }
 
     /// <inheritdoc/>

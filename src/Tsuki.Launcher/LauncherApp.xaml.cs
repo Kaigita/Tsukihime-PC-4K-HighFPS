@@ -26,7 +26,7 @@ namespace Tsuki.Launcher;
 /// <summary>The WPF application.</summary>
 public partial class LauncherApp : Application
 {
-    private const string Usage = "usage: TsukihimeLauncher [--game DIR] [--data DIR] [--render OUTDIR [--page NAME] [--height PIXELS] [--scale PERCENT]] [--selftest FILE] [--update-selftest FILE --update-api URL [--update-current X.Y.Z]] [--stamp-selftest FILE --data DIR [--stamp-off]]";
+    private const string Usage = "usage: TsukihimeLauncher [--game DIR] [--data DIR] [--maintenance] [--render OUTDIR [--page NAME] [--height PIXELS] [--scale PERCENT]] [--selftest FILE] [--update-selftest FILE --update-api URL [--update-current X.Y.Z]] [--stamp-selftest FILE --data DIR [--stamp-off]]";
 
     /// <summary>The arguments an update does not pass on to the launcher it restarts into (each takes one value).</summary>
     private static readonly string[] UpdateOnlyArguments = ["--after-update", "--updated-from", "--update-current", "--update-selftest", "--selftest", "--render", "--page", "--height", "--scale"];
@@ -45,6 +45,8 @@ public partial class LauncherApp : Application
     /// <summary>A verification mode met an exception nobody caught: its run does not end with 0.</summary>
     private bool _crashed;
     private Mutex? _instance;
+    private EventWaitHandle? _showRequest;
+    private RegisteredWaitHandle? _showListener;
     private string[] _args = [];
     private LauncherModel? _windowModel;
 
@@ -71,12 +73,16 @@ public partial class LauncherApp : Application
         string? updatedFrom = null;
         string? stampSelfTest = null;
         bool stampOff = false;
+        bool maintenance = false;
         string? bad = null;
         _args = e.Args;
         for (int i = 0; i < e.Args.Length && bad is null; i++)
         {
             switch (e.Args[i])
             {
+                case "--maintenance":
+                    maintenance = true;
+                    break;
                 case "--update-selftest" when i + 1 < e.Args.Length:
                     updateSelfTest = e.Args[++i];
                     break;
@@ -184,7 +190,45 @@ public partial class LauncherApp : Application
         LauncherPaths paths = data is null ? LauncherPaths.ForUser() : new LauncherPaths(Path.GetFullPath(data));
         _paths = paths;
         _dataProfile = data is null ? null : paths;
-        var model = new LauncherModel(paths, AppContext.BaseDirectory, game);
+        if (!_unattended)
+        {
+            _instance = new Mutex(true, @"Local\TsukihimeLauncher", out bool first);
+            _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\TsukihimeLauncher.Show");
+            if (!first)
+            {
+                _instance.Dispose();
+                _instance = null;
+                // Windows may deny foreground activation, or the first window may still be loading.
+                // A second click must never leave a modal dialog blocking the original launcher.
+                _ = _showRequest.Set();
+                ActivateOther();
+                Shutdown(0);
+                return;
+            }
+
+            // Process.MainWindowHandle may be unavailable on a different desktop. Let the
+            // original UI thread restore its own window, without polling the taskbar.
+            _showListener = ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) =>
+            {
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (MainWindow is { IsVisible: true } open)
+                    {
+                        if (open.WindowState == WindowState.Minimized)
+                        {
+                            open.WindowState = WindowState.Normal;
+                        }
+
+                        _ = open.Activate();
+                    }
+                });
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+        }
+
+        // The original window, shell and pages serve both the local game and the upstream tools.
+        bool local = !maintenance && afterUpdate == 0 && updatedFrom is null && source is null
+            && selfTest is null && updateSelfTest is null && stampSelfTest is null;
+        var model = new LauncherModel(paths, AppContext.BaseDirectory, game, local);
         if (source is not null)
         {
             model.UpdateSource = source;
@@ -314,22 +358,7 @@ public partial class LauncherApp : Application
             return;
         }
 
-        // one launcher window per user: a second start brings the first one forward and leaves (package R1)
-        _instance = new Mutex(true, @"Local\TsukihimeLauncher", out bool first);
-        if (!first)
-        {
-            _instance.Dispose();
-            _instance = null;
-            if (!ActivateOther())
-            {
-                Box("The Tsukihime launcher is already open.", MessageBoxImage.None);
-            }
-
-            Shutdown(0);
-            return;
-        }
-
-        left = AfterUpdate(afterUpdate, model);
+        left = local ? 0 : AfterUpdate(afterUpdate, model);
         var window = new MainWindow(model);
         MainWindow = window;
         model.RestartRequested = RestartInto;
@@ -341,7 +370,7 @@ public partial class LauncherApp : Application
         {
             model.StampProgramIcons = true;
         }
-        else
+        else if (!local)
         {
             model.Log.Write("program icons: this folder is a build of the source, not a published release (no hostfxr.dll beside the launcher); its programs are left as they are");
         }
@@ -500,6 +529,8 @@ public partial class LauncherApp : Application
             e.ApplicationExitCode = 70;                 // EX_SOFTWARE: the checks may all have passed, but something nobody caught went wrong
         }
 
+        _ = _showListener?.Unregister(null);
+        _showRequest?.Dispose();
         _instance?.Dispose();
         base.OnExit(e);
     }
@@ -525,8 +556,8 @@ public partial class LauncherApp : Application
         }
     }
 
-    /// <summary>Brings the window of the launcher that is already running to the front; false when none could be found.</summary>
-    private static bool ActivateOther()
+    /// <summary>Request foreground focus for the existing window and exit even if Windows refuses.</summary>
+    private static void ActivateOther()
     {
         try
         {
@@ -540,8 +571,9 @@ public partial class LauncherApp : Application
                         continue;
                     }
 
-                    _ = NativeMethods.ShowWindow(p.MainWindowHandle, NativeMethods.SwRestore);
-                    return NativeMethods.SetForegroundWindow(p.MainWindowHandle);
+                    _ = NativeMethods.ShowWindowAsync(p.MainWindowHandle, NativeMethods.SwRestore);
+                    _ = NativeMethods.SetForegroundWindow(p.MainWindowHandle);
+                    return;
                 }
             }
         }
@@ -549,8 +581,6 @@ public partial class LauncherApp : Application
         {
             // the other launcher is leaving or cannot be reached
         }
-
-        return false;
     }
 
     /// <summary>An exception nobody caught: into launcher_crash.log, then a box. In a verification mode no box: the error stream instead, the log only in the
@@ -606,6 +636,6 @@ public partial class LauncherApp : Application
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     }
 }

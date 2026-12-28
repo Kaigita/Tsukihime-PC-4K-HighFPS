@@ -247,17 +247,17 @@ public sealed class UiAssets
     /// <summary>The geometry of <paramref name="sheet"/>, or null when the set has no such child.</summary>
     public SheetGeometry? Geometry(UiSheet sheet)
     {
-        SheetGeometry? g = _geometry.GetOrAdd((sheet.Set, Language, sheet.Child), key =>
+        SheetGeometry? g = _geometry.GetOrAdd((sheet.Set, Language, sheet.Child), static (key, assets) =>
         {
             try
             {
-                return SheetGeometry.FromPicture(Data.UiSheetLayout(key.Item1, key.Item2, key.Item3));
+                return SheetGeometry.FromPicture(assets.Data.UiSheetLayout(key.Item1, key.Item2, key.Item3));
             }
             catch (Exception e) when (e is ArgumentOutOfRangeException or KeyNotFoundException or IndexOutOfRangeException or FileNotFoundException)
             {
                 return null;
             }
-        });
+        }, this);
         if (g is null)
         {
             Missing.AddOrUpdate(sheet, 1, (_, n) => n + 1);
@@ -269,18 +269,18 @@ public sealed class UiAssets
     /// <summary>The geometry of a picture of an image archive, or null when it does not exist (the picture is not language-dependent).</summary>
     public SheetGeometry? Geometry(UiPicture picture)
     {
-        SheetGeometry? g = _pictures.GetOrAdd(picture, key =>
+        SheetGeometry? g = _pictures.GetOrAdd(picture, static (key, assets) =>
         {
             try
             {
-                Picture? pic = key.Archive == UiPictureArchive.Parts ? Parts?.Parts(key.Entry) : Data.Picture(key.Archive, key.Entry);
+                Picture? pic = key.Archive == UiPictureArchive.Parts ? assets.Parts?.Parts(key.Entry) : assets.Data.Picture(key.Archive, key.Entry);
                 return pic is null ? null : SheetGeometry.FromPicture(pic);
             }
             catch (Exception e) when (e is ArgumentOutOfRangeException or KeyNotFoundException or IndexOutOfRangeException or FileNotFoundException)
             {
                 return null;
             }
-        });
+        }, this);
         if (g is null)
         {
             MissingPictures.AddOrUpdate(picture, 1, (_, n) => n + 1);

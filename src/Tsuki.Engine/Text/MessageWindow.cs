@@ -350,21 +350,44 @@ public static class MessageWindow
         IReadOnlyList<double>? scaleY = null, (double X, double Y)? origin = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
-        (double x0, double y0) = origin ?? (lang == Contracts.Language.En ? (30.0, 35.0) : (87.0, 49.0));
+        var cursor = new PageCursor(lang, origin);
         var result = new (double X, double Y)[blocks.Count];
-        float y = (float)y0;
         for (int j = 0; j < blocks.Count; j++)
         {
             float s = (float)(scaleY is not null && j < scaleY.Count ? scaleY[j] : 1.0);
-            float step = s * 12f + 14f;
             int c = blankBefore is not null && j < blankBefore.Count ? blankBefore[j] : 0;
+            result[j] = cursor.Next(blocks[j], c, s);
+        }
+
+        return result;
+    }
+
+    // Shared with the live HUD. Preserve the original single-precision additions and signed line offsets.
+    internal struct PageCursor
+    {
+        private readonly double _x;
+        private readonly float _floor;
+        private float _y;
+
+        internal PageCursor(Contracts.Language lang, (double X, double Y)? origin)
+        {
+            bool en = lang == Contracts.Language.En;
+            (double x, double y) = origin ?? (en ? (30.0, 35.0) : (87.0, 49.0));
+            _x = x;
+            _y = (float)y;
+            _floor = en ? 35.411766f : 49.823528f;
+        }
+
+        internal (double X, double Y) Next(TextBlock block, int c, float s)
+        {
+            float y = _y;
+            float step = s * 12f + 14f;
             if (c > 0)
             {
                 if (c >= 0x21)
                 {
                     y = (float)(c - 64) * step + y;
-                    float floor = lang == Contracts.Language.En ? (float)35.411766 : (float)49.823528;
-                    y = y >= floor ? y : floor;
+                    y = y >= _floor ? y : _floor;
                 }
                 else
                 {
@@ -372,10 +395,8 @@ public static class MessageWindow
                 }
             }
 
-            result[j] = (x0, y);
-            y = (float)LastLineOffset(blocks[j]) + s * 12f + 14f + y;
+            _y = (float)LastLineOffset(block) + s * 12f + 14f + y;
+            return (_x, y);
         }
-
-        return result;
     }
 }

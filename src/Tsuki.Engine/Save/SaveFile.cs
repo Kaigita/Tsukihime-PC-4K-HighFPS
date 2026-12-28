@@ -57,31 +57,55 @@ public static class SaveFile
     // -- writing -----------------------------------------------------------------------------------------------------
 
     /// <summary>The file's bytes.</summary>
-    public static byte[] ToBytes(SaveStore store)
-    {
-        ArgumentNullException.ThrowIfNull(store);
-        using var ms = new MemoryStream();
-        Write(ms, store);
-        return ms.ToArray();
-    }
+    public static byte[] ToBytes(SaveStore store) => Seal(Capture(store));
 
     /// <summary>Writes the store to a stream (not atomic: use <see cref="WriteAtomic"/> for files).</summary>
     public static void Write(Stream stream, SaveStore store)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        stream.Write(ToBytes(store));
+    }
+
+    // Each slot and thumbnail can change as soon as the next tick. Copy them once
+    // on the owning thread. The returned array has room for all CRCs and the footer.
+    private static byte[] Capture(SaveStore store)
+    {
         ArgumentNullException.ThrowIfNull(store);
-        var body = new MemoryStream();
-        var slots = store.StoredSlots().ToList();
+        Span<int> slots = stackalloc int[SaveStore.SlotCount];
+        int count = 0;
+        int length = HeaderSize + SystemBlock.Size + 4 + 16;
+        for (int i = 0; i < SaveStore.SlotCount; i++)
+        {
+            if (store.GetSlot(i) is not { } slot)
+            {
+                continue;
+            }
 
-        Span<byte> header = stackalloc byte[HeaderSize];
-        Magic.CopyTo(header);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[8..], Version);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[0x10..], SystemBlock.Size);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[0x14..], SlotImage.Size);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[0x18..], (uint)slots.Count);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[0x1C..], Crc32.Compute(header[..0x1C]));
-        body.Write(header);
+            // Reject a snapshot the reader would refuse before it can replace a good save.
+            ValidateSlot(i, slot);
+            SlotThumbnail? thumb = store.GetThumbnail(i);
+            if (thumb is not null && (thumb.Format == 0 || thumb.Data is not { Length: > 0 and <= MaxThumbnailBytes }))
+            {
+                throw new ArgumentException($"slot {i}: a thumbnail needs a non-zero format and 1..{MaxThumbnailBytes} bytes");
+            }
 
+            length += 8 + SlotImage.Size + (thumb?.Data.Length ?? 0) + 4;
+            if (length > MaxFileBytes)
+            {
+                throw new ArgumentException("the save exceeds the maximum readable file size");
+            }
+
+            slots[count++] = i;
+        }
+
+        var bytes = new byte[length];
+        Span<byte> data = bytes;
+        Magic.CopyTo(data);
+        BinaryPrimitives.WriteUInt32LittleEndian(data[8..], Version);
+        // The zero-initialized flags at 0x0c are reserved for future versions.
+        BinaryPrimitives.WriteUInt32LittleEndian(data[0x10..], SystemBlock.Size);
+        BinaryPrimitives.WriteUInt32LittleEndian(data[0x14..], SlotImage.Size);
+        BinaryPrimitives.WriteUInt32LittleEndian(data[0x18..], (uint)count);
         SystemBlock system = store.SystemData.Block;
         system.Magic = SystemBlock.MagicValue;
         if (system.Used == 0)
@@ -89,40 +113,52 @@ public static class SaveFile
             system.Used = 1;
         }
 
-        body.Write(system.Bytes);
-        WriteU32(body, Crc32.Compute(system.Bytes));
-
-        byte[] headBytes = new byte[8];
-        foreach (int slot in slots)
+        ValidateSystem(system);
+        system.Bytes.CopyTo(data[HeaderSize..]);
+        int pos = HeaderSize + SystemBlock.Size + 4;
+        foreach (int slot in slots[..count])
         {
-            SlotImage image = store.GetSlot(slot)!;
             SlotThumbnail? thumb = store.GetThumbnail(slot);
-            if (thumb is { Data.Length: > MaxThumbnailBytes } || thumb is { Format: 0 })
-            {
-                throw new ArgumentException($"slot {slot}: a thumbnail needs a non-zero format and at most {MaxThumbnailBytes} bytes");
-            }
-
-            long start = body.Position;
-            Span<byte> head = headBytes;
-            BinaryPrimitives.WriteUInt16LittleEndian(head, (ushort)slot);
-            BinaryPrimitives.WriteUInt16LittleEndian(head[2..], thumb?.Format ?? 0);
-            BinaryPrimitives.WriteUInt32LittleEndian(head[4..], (uint)(thumb?.Data.Length ?? 0));
-            body.Write(head);
-            body.Write(image.Bytes);
+            BinaryPrimitives.WriteUInt16LittleEndian(data[pos..], (ushort)slot);
+            BinaryPrimitives.WriteUInt16LittleEndian(data[(pos + 2)..], thumb?.Format ?? 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(data[(pos + 4)..], (uint)(thumb?.Data.Length ?? 0));
+            pos += 8;
+            store.GetSlot(slot)!.Bytes.CopyTo(data[pos..]);
+            pos += SlotImage.Size;
             if (thumb is not null)
             {
-                body.Write(thumb.Data);
+                thumb.Data.CopyTo(data[pos..]);
+                pos += thumb.Data.Length;
             }
 
-            uint crc = Crc32.Compute(body.GetBuffer().AsSpan((int)start, (int)(body.Position - start)));
-            WriteU32(body, crc);
+            pos += 4;
         }
 
-        body.Write(FooterMagic);
-        WriteU32(body, checked((uint)(body.Length + 8)));
-        uint total = Crc32.Compute(body.GetBuffer().AsSpan(0, (int)body.Length));
-        WriteU32(body, total);
-        stream.Write(body.GetBuffer().AsSpan(0, (int)body.Length));
+        FooterMagic.CopyTo(data[pos..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(data[^8..], (uint)length);
+        return bytes;
+    }
+
+    // Only reads our private snapshot. Automatic saves can do both passes over
+    // the thumbnail bytes on the writer thread, without touching game state.
+    private static byte[] Seal(byte[] bytes)
+    {
+        Span<byte> data = bytes;
+        BinaryPrimitives.WriteUInt32LittleEndian(data[0x1C..], Crc32.Compute(data[..0x1C]));
+        int pos = HeaderSize + SystemBlock.Size;
+        BinaryPrimitives.WriteUInt32LittleEndian(data[pos..], Crc32.Compute(data.Slice(HeaderSize, SystemBlock.Size)));
+        pos += 4;
+        while (pos < data.Length - 16)
+        {
+            int start = pos;
+            int size = BinaryPrimitives.ReadInt32LittleEndian(data[(pos + 4)..]);
+            pos += 8 + SlotImage.Size + size;
+            BinaryPrimitives.WriteUInt32LittleEndian(data[pos..], Crc32.Compute(data[start..pos]));
+            pos += 4;
+        }
+
+        BinaryPrimitives.WriteUInt32LittleEndian(data[^4..], Crc32.Compute(data[..^4]));
+        return bytes;
     }
 
     /// <summary>
@@ -135,6 +171,30 @@ public static class SaveFile
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(store);
+        WriteAtomicCore(path, fs => Write(fs, store));
+    }
+
+    /// <summary>
+    /// Capture this exact save point on the simulation thread. The returned operation owns
+    /// only the encoded bytes and an absolute path. Run operations in order, once each.
+    /// </summary>
+    public static Action PrepareCommit(string path, SaveStore store, Vars vars)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(vars);
+        string destination = Path.GetFullPath(path);
+        store.SystemData.CaptureGlobalsFrom(vars);
+        byte[] snapshot = Capture(store);
+        return () =>
+        {
+            Seal(snapshot);
+            WriteAtomicCore(destination, fs => fs.Write(snapshot));
+        };
+    }
+
+    private static void WriteAtomicCore(string path, Action<FileStream> write)
+    {
         string full = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(dir);
@@ -144,7 +204,7 @@ public static class SaveFile
         {
             using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                Write(fs, store);
+                write(fs);
                 fs.Flush(flushToDisk: true);
             }
 
@@ -346,6 +406,52 @@ public static class SaveFile
         WriteAtomic(path, store);
     }
 
+    /// <summary>Finish a menu or session without rotating an identical save over the previous backup.</summary>
+    public static void CommitIfChanged(string path, SaveStore store, Vars vars)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(vars);
+        store.SystemData.CaptureGlobalsFrom(vars);
+        byte[] snapshot = ToBytes(store);
+        if (!MatchesFile(path, snapshot))
+        {
+            WriteAtomicCore(path, fs => fs.Write(snapshot));
+        }
+    }
+
+    private static bool MatchesFile(string path, ReadOnlySpan<byte> snapshot)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length != snapshot.Length)
+            {
+                return false;
+            }
+
+            Span<byte> block = stackalloc byte[16384];
+            while (!snapshot.IsEmpty)
+            {
+                Span<byte> chunk = block[..Math.Min(block.Length, snapshot.Length)];
+                file.ReadExactly(chunk);
+                if (!chunk.SequenceEqual(snapshot[..chunk.Length]))
+                {
+                    return false;
+                }
+
+                snapshot = snapshot[chunk.Length..];
+            }
+
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A missing file or a denied comparison takes the usual atomic write path.
+            return false;
+        }
+    }
+
     // -- reading -----------------------------------------------------------------------------------------------------
 
     /// <summary>Reads a store from a stream (it is read to its end).</summary>
@@ -359,12 +465,15 @@ public static class SaveFile
     // every byte from the stream's position to its end; more than any valid save holds is refused
     private static ReadOnlyMemory<byte> ReadToEnd(Stream stream)
     {
-        if (stream.CanSeek && stream.Length - stream.Position > MaxFileBytes)
+        long remaining = stream.CanSeek ? stream.Length - stream.Position : 0;
+        if (remaining > MaxFileBytes)
         {
             throw new SaveFormatException("the file is larger than any valid save");
         }
 
-        using var ms = new MemoryStream();
+        // A seekable stream can report a length larger than the bytes it actually returns.
+        // Bound the initial allocation, while still accepting full-sized files as they arrive.
+        using var ms = new MemoryStream((int)Math.Clamp(remaining, 0, 16 * 1024 * 1024));
         byte[] chunk = new byte[81920];
         int n;
         while ((n = stream.Read(chunk, 0, chunk.Length)) > 0)
@@ -679,13 +788,6 @@ public static class SaveFile
 
     // -- helpers -------------------------------------------------------------------------------------------------------
 
-    private static void WriteU32(Stream s, uint value)
-    {
-        Span<byte> b = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(b, value);
-        s.Write(b);
-    }
-
     private static void TryDelete(string path)
     {
         try
@@ -709,9 +811,21 @@ public static class SaveFile
         public static uint Compute(ReadOnlySpan<byte> data)
         {
             uint crc = 0xFFFFFFFF;
+            // Slicing by eight, using the original reflected IEEE polynomial.
+            // Process eight bytes in parallel, then handle any unaligned tail.
+            uint[] table = Table;
+            while (data.Length >= 8)
+            {
+                crc ^= BinaryPrimitives.ReadUInt32LittleEndian(data);
+                crc = table[1792 + (crc & 0xFF)] ^ table[1536 + ((crc >> 8) & 0xFF)]
+                    ^ table[1280 + ((crc >> 16) & 0xFF)] ^ table[1024 + (crc >> 24)]
+                    ^ table[768 + data[4]] ^ table[512 + data[5]] ^ table[256 + data[6]] ^ table[data[7]];
+                data = data[8..];
+            }
+
             foreach (byte b in data)
             {
-                crc = Table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+                crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
             }
 
             return ~crc;
@@ -719,7 +833,7 @@ public static class SaveFile
 
         private static uint[] BuildTable()
         {
-            uint[] t = new uint[256];
+            uint[] t = new uint[256 * 8];
             for (uint i = 0; i < 256; i++)
             {
                 uint c = i;
@@ -729,6 +843,12 @@ public static class SaveFile
                 }
 
                 t[i] = c;
+            }
+
+            for (int i = 256; i < t.Length; i++)
+            {
+                uint c = t[i - 256];
+                t[i] = t[c & 0xFF] ^ (c >> 8);
             }
 
             return t;

@@ -32,7 +32,8 @@ internal sealed class AppRig
     /// <param name="trophyScenes">The trophy scene table the services read at start (v0.1.9: index i is the flowchart node of trophy i + 1); none: an empty table.</param>
     /// <param name="now">The clock of the services (slot dates, the time an achievement was earned); none: the system's.</param>
     /// <param name="milliseconds">The clock that spaces the retries of an achievements file that could not be written; none: the system's.</param>
-    public AppRig(string script = ThreePages, string? savePath = null, SaveStore? store = null, AudioCommandPlayer? audio = null, int copies = 1, IReadOnlyList<int>? trophyScenes = null, Func<DateTime>? now = null, Func<long>? milliseconds = null)
+    /// <param name="writes">Ordered file writer for tests exercising desktop automatic saves.</param>
+    public AppRig(string script = ThreePages, string? savePath = null, SaveStore? store = null, AudioCommandPlayer? audio = null, int copies = 1, IReadOnlyList<int>? trophyScenes = null, Func<DateTime>? now = null, Func<long>? milliseconds = null, AutomaticSaveQueue? writes = null)
     {
         Rig = new GameRig().Line(2, "alpha line").Line(3, "beta line").Line(4, "gamma line").Line(5, "delta line").Line(6, "epsilon line")
             .Line(43960, "1. ").Line(43961, "2. ").Line(43962, "3. ");
@@ -59,7 +60,7 @@ internal sealed class AppRig
             Milliseconds = milliseconds,
             InitialLanguage = Language.En,
             HostFactory = (language, profile) => Rig.Build(new GameOptions { Language = language, RecordUnknownCommands = true }, profile),
-        });
+        }) { AutomaticWrites = writes };
     }
 
     public GameRig Rig { get; }

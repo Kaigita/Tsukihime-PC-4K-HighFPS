@@ -181,8 +181,8 @@ public sealed partial class AppServices : IGameServices
         sink.ThumbnailProvider = CaptureThumbnail;
         // SaveImage_Commit(2) follows the auto save of _ATSV(8) on the PS4 (adv_state.md 7.2); a scene start writes the file too, so that the read marks,
         // the unlocks and the G words of a session survive a crash (R1-engine 3)
-        sink.AutoSaved += () => Commit();
-        sink.SceneStackPushed += () => Commit();
+        sink.AutoSaved += CommitAutomatic;
+        sink.SceneStackPushed += CommitAutomatic;
         host.SavePromptAccepted += () => SaveScreenRequested?.Invoke();
         AttachTrophies(host);
     }
@@ -277,6 +277,7 @@ public sealed partial class AppServices : IGameServices
     public void Tick()
     {
         _frame++;
+        PollAutomaticSaves();
         TellTrophyCatchUp();
         TickAudio();
     }
@@ -304,8 +305,16 @@ public sealed partial class AppServices : IGameServices
     /// <summary>The last save of a run (the quit): as <see cref="Commit()"/>, and an achievements file whose write failed is tried again however recently it failed.</summary>
     public bool CommitAtQuit() => Commit(quitting: true);
 
-    private bool Commit(bool quitting)
+    // Following an interrupted rename the backup still predates the recovered file.
+    // Rotate that file once, even if the first normal commit would be byte-identical.
+    internal bool RefreshBackupAfterRecovery { get; set; }
+
+    private bool Commit(bool quitting, bool closingMenu = false)
     {
+        // Manual saves, closing CONFIG and quitting all include the latest edit.
+        // Drain older writes first, without writing the pending edit twice.
+        _pendingConfig = false;
+        FlushAutomaticSaves();
         RetryTrophyWrite(now: quitting);
         if (_parts.SavePath is not { } path)
         {
@@ -314,23 +323,36 @@ public sealed partial class AppServices : IGameServices
 
         try
         {
-            SaveFile.Commit(path, Store, Host.Vars);
+            if (!RefreshBackupAfterRecovery && (closingMenu || quitting))
+            {
+                SaveFile.CommitIfChanged(path, Store, Host.Vars);
+            }
+            else
+            {
+                SaveFile.Commit(path, Store, Host.Vars);
+            }
+
+            RefreshBackupAfterRecovery = false;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Log($"save file not written: {e.Message} ({path})");
-            if (!_saveFailureReported)
-            {
-                _saveFailureReported = true;
-                SaveFailed?.Invoke(path, e.Message);
-            }
-
+            ReportSaveFailure(path, e);
             return false;
         }
     }
 
     private bool _saveFailureReported;
+
+    private void ReportSaveFailure(string path, Exception e)
+    {
+        Log($"save file not written: {e.Message} ({path})");
+        if (!_saveFailureReported)
+        {
+            _saveFailureReported = true;
+            SaveFailed?.Invoke(path, e.Message);
+        }
+    }
 
     /// <summary>Raised once, at the first save file write that failed: the file's path and the error (the app shows a notice unless hidden).</summary>
     public event Action<string, string>? SaveFailed;

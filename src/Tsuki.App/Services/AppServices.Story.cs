@@ -10,7 +10,7 @@ namespace Tsuki.App.Services;
 // The running story (IUiStoryServices), the title's facts and the gallery services (IUiGalleryServices).
 public sealed partial class AppServices
 {
-    private readonly List<List<int>> _backlogRings = [];
+    private readonly List<int> _backlogRings = [];
     private readonly Dictionary<int, int> _backlogVoiceCharacter = [];
 
     /// <summary>True while the mode panel's rewind button is held.</summary>
@@ -178,8 +178,7 @@ public sealed partial class AppServices
                 return pages;
             }
 
-            // entries are newest first; a page ends (in reading order) at a record whose F799 is 1, so walking from the newest a page is closed by the
-            // next older page-end record
+            // BacklogEntries excludes the page in progress. F823 identifies the oldest entry of each remaining page.
             List<int> ring = history.BacklogEntries();
             var current = new List<int>();
             foreach (int i in ring)
@@ -190,7 +189,7 @@ public sealed partial class AppServices
                 if (pageStart)
                 {
                     AddPage(history, pages, current);
-                    current = [];
+                    current.Clear();
                 }
             }
 
@@ -214,9 +213,7 @@ public sealed partial class AppServices
                 continue;
             }
 
-            ReadOnlySpan<byte> raw = rec.MessageText;
-            int nul = raw.IndexOf((byte)0);
-            byte[] text = (nul >= 0 ? raw[..nul] : raw).ToArray();
+            byte[] text = history.BacklogText(newestFirst[k]).ToArray();
             int f823 = AdvHistory.RecordF8(rec, AdvLiveState.FIndex.PageMessage);
             int blank = AdvHistory.RecordF8(rec, 846 + Math.Clamp(f823, 0, 11));
             int voice = rec.VoiceId >= 0 ? rec.VoiceId : -1;
@@ -234,7 +231,7 @@ public sealed partial class AppServices
         }
 
         // the page's entry for a jump is its first message (the oldest record of the page)
-        _backlogRings.Add([newestFirst[^1]]);
+        _backlogRings.Add(newestFirst[^1]);
         pages.Add(new BacklogPage(messages));
     }
 
@@ -255,7 +252,7 @@ public sealed partial class AppServices
             return;
         }
 
-        if (Host.BacklogJump(_backlogRings[page][0]))
+        if (Host.BacklogJump(_backlogRings[page]))
         {
             Host.SetSkipLatch(false);
         }

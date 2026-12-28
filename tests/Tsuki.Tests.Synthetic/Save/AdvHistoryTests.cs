@@ -487,6 +487,51 @@ public sealed class AdvHistoryTests
     }
 
     [Fact]
+    public void BacklogKeepsTheWholeUtf8LineWithoutChangingTheStoredBytes()
+    {
+        var h = new AdvHistory();
+        var live = new AdvLiveState();
+        Assert.True(Push(h, live, Msg, 0x20));
+        string line = "@x" + new string('あ', 87) + "い";
+        byte[] message = Encoding.UTF8.GetBytes(line);
+        h.SetNewestMessageText(message);
+        int index = h.Cur;
+        Assert.True(h.Newest.MessageText[..0xF8].SequenceEqual(message.AsSpan(0, 0xF8)));
+        Assert.Equal(0, h.Newest.MessageText[0xF8]);
+        Assert.Equal(0, h.Newest.MessageText[0xF9]);
+        Array.Clear(message);
+        Assert.True(Push(h, live, Msg, 0x40, 2));
+        h.SetNewestMessageText("@xう"u8);
+        Assert.Equal(line, Encoding.UTF8.GetString(h.BacklogText(index)));
+        Assert.Equal("@xう", Encoding.UTF8.GetString(h.BacklogText(h.Cur)));
+        h.Clear();
+        Assert.True(h.BacklogText(index).IsEmpty);
+    }
+
+    [Fact]
+    public void BacklogTextFollowsMessageReplacementAndRingReuse()
+    {
+        var h = new AdvHistory();
+        var live = new AdvLiveState();
+        byte[] longLine = Encoding.UTF8.GetBytes(new string('字', 83));
+        Assert.True(Push(h, live, Msg, 0x20));
+        h.SetNewestMessageText(longLine);
+        int first = h.Cur;
+        h.SetNewestMessageText("short"u8);
+        Assert.True(h.BacklogText(first).SequenceEqual("short"u8));
+        h.SetNewestMessageText(longLine);
+        for (int i = 0; i < AdvHistory.RingCount; i++)
+        {
+            Assert.True(Push(h, live, Msg, 0x40));
+        }
+
+        Assert.Equal(first, h.Cur);
+        Assert.True(h.BacklogText(first).IsEmpty);
+        h.SetNewestMessageText("reused"u8);
+        Assert.True(h.BacklogText(first).SequenceEqual("reused"u8));
+    }
+
+    [Fact]
     public void StagingFollowsTheCurrentPageStart()
     {
         var h = new AdvHistory();

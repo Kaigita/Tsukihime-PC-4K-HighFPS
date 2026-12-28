@@ -47,7 +47,7 @@ public sealed partial class LauncherModel
     /// </summary>
     public bool ShowArcueidOnPrograms
     {
-        get => Build.IsPersonal || (_profile.Settings.ArcueidIcon ?? true);
+        get => Build.IsPersonal || (_profile.Settings.ArcueidIcon ?? !LocalEdition);
         set
         {
             if (Build.IsPersonal || value == ShowArcueidOnPrograms)
@@ -56,7 +56,7 @@ public sealed partial class LauncherModel
             }
 
             UpdateSettings(s => s with { ArcueidIcon = value });
-            if (StampProgramIcons)
+            if (StampProgramIcons && ShowArcueidOnPrograms == value)
             {
                 _ = StampIconsAsync(value ? "the switch was turned on" : "the switch was turned off");
             }

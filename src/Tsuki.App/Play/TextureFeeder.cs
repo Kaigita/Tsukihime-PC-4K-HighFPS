@@ -3,10 +3,15 @@
 // decode workers and uploaded in byte-capped slices by the upload scheduler; a frame that needs a texture which is not resident yet waits for it (up to a
 // budget), so a scene change never shows a quad missing for a few frames. Captures are the compositor's own.
 using System.Diagnostics;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using Tsuki.Data;
+using Tsuki.Data.Fonts;
 using Tsuki.Data.Images;
 using Tsuki.Engine.Contracts;
 using Tsuki.Media.Movie;
+using Tsuki.Platform.Input;
+using Tsuki.Render.Compositor;
 using Tsuki.Render.Textures;
 using Tsuki.Ui;
 
@@ -34,12 +39,15 @@ public sealed class TextureFeeder : IDisposable
     private readonly UploadScheduler _scheduler;
     private readonly DecodeWorkers _workers;
     private readonly HashSet<TextureRef> _queued = [];
-    private readonly List<TextureRef> _wanted = [];
+    private readonly HashSet<TextureRef> _wanted = [];
     private long _prefetched;
 
     /// <summary>The keys the last <see cref="EnsureResident"/> had to queue itself (not seen by the look-ahead): the hitch log names their pictures.</summary>
     public List<TextureRef> LastFresh { get; } = [];
-    private readonly Dictionary<int, (long Index, double Pts, int Movie)> _movieShown = [];
+    private readonly Dictionary<int, (long Index, double Pts, WeakReference<VideoFrame> Source)> _movieShown = [];
+    private readonly Dictionary<Language, int> _fontCursor = [];
+    private ImageMzp? _image;
+    private (int Archive, int Entry) _imageId;
     private byte[] _rgba = [];
     private long _requested;
     private long _waits;
@@ -69,6 +77,9 @@ public sealed class TextureFeeder : IDisposable
 
     /// <summary>The frame to show for a movie slot, set by the movie host.</summary>
     public Func<int, VideoFrame?>? MovieFrames { get; set; }
+
+    /// <summary>The movie is still opening or this frame is a virtual playback tick.</summary>
+    public bool WaitingForMovie { get; private set; }
 
     /// <summary>The pictures the menus compose at run time from the player's sheets (package K33), by texture key; set by the host from the UI's assets.</summary>
     public Func<TextureRef, UiComposedPicture?>? Composed { get; set; }
@@ -100,7 +111,7 @@ public sealed class TextureFeeder : IDisposable
         for (int i = 0; i < keys.Count; i++)
         {
             TextureRef key = keys[i];
-            if (key.Kind == TextureKind.PictureTile && key.A != UiPictureArchive.Parts && !_cache.Contains(key) && _queued.Add(key))
+            if (key.Kind == TextureKind.PictureTile && key.A != UiPictureArchive.Parts && !_cache.Touch(key) && _queued.Add(key))
             {
                 _requested++;
                 _prefetched++;
@@ -119,15 +130,16 @@ public sealed class TextureFeeder : IDisposable
     public int EnsureResident(DisplayList list, TimeSpan budget)
     {
         ArgumentNullException.ThrowIfNull(list);
-        _scheduler.UploadSlice();
         _wanted.Clear();
         LastFresh.Clear();
+        WaitingForMovie = false;
         // the textures this frame draws are not evicted while it is prepared, however many they are (issue #13). All of them are named before anything is
         // uploaded: an upload trims the cache, and a movie frame uploaded in the middle of the list evicted the textures named after it
         _cache.BeginFrame();
         foreach (ref readonly DrawCmd c in list.Commands)
         {
-            if (c.Kind == DrawKind.TexturedQuad && c.Texture.Kind is not (TextureKind.Capture or TextureKind.None))
+            if (c.Kind == DrawKind.TexturedQuad && c.Texture.Kind is not (TextureKind.Capture or TextureKind.None)
+                && !DisplayListExecutor.SkipTile(c, Viewport.CanvasWidth, Viewport.CanvasHeight))
             {
                 _cache.Pin(c.Texture);                          // a resident one is now the newest too (package K15)
             }
@@ -136,7 +148,7 @@ public sealed class TextureFeeder : IDisposable
         int fresh = 0;
         foreach (ref readonly DrawCmd c in list.Commands)
         {
-            if (c.Kind != DrawKind.TexturedQuad)
+            if (c.Kind != DrawKind.TexturedQuad || DisplayListExecutor.SkipTile(c, Viewport.CanvasWidth, Viewport.CanvasHeight))
             {
                 continue;
             }
@@ -157,10 +169,9 @@ public sealed class TextureFeeder : IDisposable
                     UploadComposed(key);
                     break;
                 default:
-                    if (!_cache.Contains(key) && !_workers.HasFailed(key))
+                    if (!_cache.Contains(key) && !_workers.HasFailed(key) && _wanted.Add(key))
                     {
                         // a tile the look-ahead queued is already on its way; if it still waits among the background jobs it moves to the urgent queue
-                        _wanted.Add(key);
                         if (_queued.Add(key))
                         {
                             Enqueue(key);
@@ -180,7 +191,7 @@ public sealed class TextureFeeder : IDisposable
         _cache.TrimUnpinned();                  // what a larger frame before this one left above the cap
         if (_wanted.Count == 0)
         {
-            UploadSliceAndPrune();
+            PumpReadyTiles();
             return 0;
         }
 
@@ -201,7 +212,7 @@ public sealed class TextureFeeder : IDisposable
             }
         }
 
-        UploadSliceAndPrune();
+        _scheduler.UploadSlice();
         missing = CountMissing();
         if (fresh > 0 || missing > 0 || sw.Elapsed.TotalMilliseconds >= 1)
         {
@@ -209,12 +220,37 @@ public sealed class TextureFeeder : IDisposable
             _waitMs += sw.Elapsed.TotalMilliseconds;
         }
 
-        if (missing > 0 && sw.Elapsed >= budget)
+        // A zero budget is the live loop polling the queue. It has no timeout.
+        if (missing > 0 && budget > TimeSpan.Zero && sw.Elapsed >= budget)
         {
             _timedOut++;
         }
 
         return missing;
+    }
+
+    /// <summary>
+    /// Keep the worker pool supplied with free staging buffers. A burst of background
+    /// tiles used to fill the 64 MiB pool, blocking urgent work behind future images.
+    /// Stop at a slice boundary and never wait for a decoder on the display thread.
+    /// </summary>
+    internal void PumpReadyTiles()
+    {
+        if (_scheduler.Pending == 0)
+        {
+            return;
+        }
+
+        long start = Stopwatch.GetTimestamp();
+        int slices = _cache.CapacityBytes >= (1536L << 20) ? 5 : 1;
+        for (int i = 0; i < slices; i++)
+        {
+            UploadSliceStats slice = _scheduler.UploadSlice();
+            if (slice.Pending == 0 || slice.Tiles == 0 || Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1.0)
+            {
+                break;
+            }
+        }
     }
 
     private int CountMissing()
@@ -230,12 +266,6 @@ public sealed class TextureFeeder : IDisposable
         }
 
         return missing;
-    }
-
-    private void UploadSliceAndPrune()
-    {
-        _scheduler.UploadSlice();
-        _queued.RemoveWhere(k => _cache.Contains(k));
     }
 
     private void Enqueue(in TextureRef key)
@@ -265,8 +295,20 @@ public sealed class TextureFeeder : IDisposable
 
     private DecodeJob PictureJob(TextureRef key)
     {
-        ImageMzp image = _data.OpenImage(key.A, key.B);
+        // An entire run of tiles shares the same read-only image header and section table.
+        // Each worker uses its own scratch storage and closes over this particular image.
+        if (_image is null || _imageId != (key.A, key.B))
+        {
+            _image = _data.OpenImage(key.A, key.B);
+            _imageId = (key.A, key.B);
+        }
+
+        ImageMzp image = _image;
         ImageHeader h = image.Header;
+        if (GameTextureProvider.IsTransitionRule(key))
+        {
+            return WholeImageJob(key, image);
+        }
 
         // a key with D != 0 is a STEC / SNX grade key (GradeKeys): the colour kernel runs on the decode worker through TextureCache.Grader (package K7)
         return new DecodeJob(key, h.TileWidth, h.TileHeight, rgba => image.DecodeTile(key.C, Scratch(), rgba));
@@ -282,14 +324,87 @@ public sealed class TextureFeeder : IDisposable
     private DecodeJob WholeSheetJob(TextureRef key)
     {
         ImageMzp image = _data.OpenUiSheetImage((UiSet)key.A, (Language)key.B, key.C);
+        return WholeImageJob(key, image);
+    }
+
+    internal static DecodeJob WholeImageJob(TextureRef key, ImageMzp image)
+    {
         ImageHeader h = image.Header;
-        return new DecodeJob(key, h.DisplayWidth, h.DisplayHeight, rgba => image.DecodeDisplayed().CopyTo(rgba));
+        return new DecodeJob(key, h.DisplayWidth, h.DisplayHeight, rgba =>
+        {
+            // Decode into the final staging buffer with one reusable tile. No array of
+            // decoded tiles and no second full-resolution copy for a transition mask.
+            byte[] tile = System.Buffers.ArrayPool<byte>.Shared.Rent(h.TileRgbaBytes);
+            try
+            {
+                rgba.Clear();
+                TileScratch scratch = Scratch();
+                for (int t = 0; t < h.Tiles; t++)
+                {
+                    if (!h.IsLive(t))
+                    {
+                        continue;
+                    }
+
+                    var (sx, sy, w, height, x, y) = h.TileWindow(t);
+                    if (w <= 0 || height <= 0)
+                    {
+                        continue;
+                    }
+
+                    image.DecodeTile(t, scratch, tile.AsSpan(0, h.TileRgbaBytes));
+                    for (int row = 0; row < height; row++)
+                    {
+                        int source = ((sy + row) * h.TileWidth + sx) * 4;
+                        int output = ((y + row) * h.DisplayWidth + x) * 4;
+                        tile.AsSpan(source, w * 4).CopyTo(rgba.Slice(output, w * 4));
+                    }
+                }
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(tile);
+            }
+        });
+    }
+
+    /// <summary>Use quiet frames to warm the current language without competing with scene changes.</summary>
+    public void WarmFont(Language language)
+    {
+        if (_cache.CapacityBytes < (1536L << 20) || _queued.Count > 0 || _cache.PinnedBytes + (16L << 20) > _cache.CapacityBytes)
+        {
+            return;
+        }
+
+        int page = _fontCursor.GetValueOrDefault(language) + 1;
+        int remaining = 2;
+        while (page < FontArchive.PageCount && remaining > 0)
+        {
+            TextureRef key = TextureRef.ForGlyphPage(language, page);
+            _fontCursor[language] = page++;
+            if (!_cache.Contains(key) && !_workers.HasFailed(key) && _queued.Add(key))
+            {
+                _requested++;
+                _prefetched++;
+                _workers.EnqueueBackground(GlyphJob(key));
+                remaining--;
+            }
+        }
     }
 
     private DecodeJob GlyphJob(TextureRef key)
     {
-        FontPage page = _data.FontPage((Language)key.A, key.B);
-        return new DecodeJob(key, page.Width, page.Height, rgba => page.Rgba.Span.CopyTo(rgba));
+        int size = key.B == 0 ? 256 : 1024;
+        return new DecodeJob(key, size, size, rgba =>
+        {
+            FontPage page = _data.FontPage((Language)key.A, key.B);
+            if (page.Width != size || page.Height != size)
+            {
+                throw new InvalidDataException($"unexpected dimensions for font {key}: {page.Width} x {page.Height}");
+            }
+
+            page.Rgba.Span.CopyTo(rgba);
+        });
     }
 
     private DecodeJob PartsJob(TextureRef key)
@@ -337,11 +452,20 @@ public sealed class TextureFeeder : IDisposable
         VideoFrame? frame = MovieFrames?.Invoke(key.A);
         if (frame is null)
         {
+            // No decoded image yet. The source-over pass must not expose the
+            // previous movie's last frame while another clip opens in this slot.
+            WaitingForMovie = true;
+            if (_movieShown.Remove(key.A) || !_cache.Contains(key))
+            {
+                _cache.Upload(key, 1, 1, [0, 0, 0, 0]);
+            }
+
             return;
         }
 
-        (long Index, double Pts, int Movie) shown = (frame.Index, frame.Pts, 0);
-        if (_movieShown.TryGetValue(key.A, out var last) && last == shown && _cache.Contains(key))
+        // Two different movies can start on index 0 and the same PTS in the same slot.
+        if (_movieShown.TryGetValue(key.A, out var last) && last.Index == frame.Index && last.Pts == frame.Pts
+            && last.Source.TryGetTarget(out VideoFrame? source) && ReferenceEquals(source, frame) && _cache.Contains(key))
         {
             return;
         }
@@ -354,7 +478,9 @@ public sealed class TextureFeeder : IDisposable
 
         YuvConverter.ToRgba(frame, _rgba);
         _cache.Upload(key, w, h, _rgba);
-        _movieShown[key.A] = shown;
+        var reference = last.Source ?? new WeakReference<VideoFrame>(frame);
+        reference.SetTarget(frame);
+        _movieShown[key.A] = (frame.Index, frame.Pts, reference);
         _movieUploads++;
     }
 
@@ -373,13 +499,32 @@ public static class YuvConverter
         byte[] yp = frame.Y, up = frame.U, vp = frame.V;
         Parallel.For(0, h / 2, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount) }, row =>
         {
+            int first = 0;
+            int co = row * (w / 2);
+            if (Avx2.IsSupported)
+            {
+                // One chroma sample is shared by a 2x2 block. Apply the same
+                // integer BT.709 coefficients and the same rounding as below.
+                int top = row * 2 * w;
+                for (; first <= w - 8; first += 8)
+                {
+                    int index = co + first / 2;
+                    Vector256<int> d = DuplicateChroma(up, index);
+                    Vector256<int> e = DuplicateChroma(vp, index);
+                    var r = e * 459;
+                    var g = d * -55 - e * 136;
+                    var b = d * 541;
+                    StoreEight(yp, top + first, r, g, b, rgba);
+                    StoreEight(yp, top + first + w, r, g, b, rgba);
+                }
+            }
+
             for (int dy = 0; dy < 2; dy++)
             {
                 int y = (row * 2) + dy;
                 int yo = y * w;
-                int co = row * (w / 2);
-                int o = y * w * 4;
-                for (int x = 0; x < w; x++)
+                int o = (yo + first) * 4;
+                for (int x = first; x < w; x++)
                 {
                     int c = yp[yo + x] - 16;
                     int d = up[co + (x >> 1)] - 128;
@@ -396,4 +541,21 @@ public static class YuvConverter
     }
 
     private static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+
+    private static Vector256<int> DuplicateChroma(byte[] plane, int offset)
+    {
+        var c = Vector128.CreateScalar(BitConverter.ToUInt32(plane, offset)).AsByte();
+        return Avx2.ConvertToVector256Int32(Sse2.UnpackLow(c, c)) - Vector256.Create(128);
+    }
+
+    private static void StoreEight(byte[] y, int index, Vector256<int> r, Vector256<int> g, Vector256<int> b, byte[] rgba)
+    {
+        static Vector256<int> Channel(Vector256<int> v) =>
+            Vector256.Min(Vector256.Max(v >> 8, Vector256<int>.Zero), Vector256.Create(255));
+
+        var luma = Vector128.CreateScalar(BitConverter.ToUInt64(y, index)).AsByte();
+        var c = Avx2.ConvertToVector256Int32(luma) * 298 + Vector256.Create(128 - 16 * 298);
+        var pixels = Channel(c + r) | (Channel(c + g) << 8) | (Channel(c + b) << 16) | Vector256.Create(unchecked((int)0xFF000000));
+        pixels.AsByte().CopyTo(rgba.AsSpan(index * 4, 32));
+    }
 }

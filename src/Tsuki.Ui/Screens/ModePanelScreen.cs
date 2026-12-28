@@ -261,10 +261,7 @@ public sealed class ModePanelScreen : UiScreen
                 break;
             case 5:
                 Ctx.Sound(UiSound.Decide);
-                if (s.QuickSave())
-                {
-                    Root.ShowBanner(BannerKind.QuickSave);
-                }
+                Root.RequestQuickSave();
 
                 break;
             case 6:

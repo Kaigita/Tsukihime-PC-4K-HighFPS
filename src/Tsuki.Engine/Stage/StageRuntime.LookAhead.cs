@@ -20,6 +20,7 @@ public sealed partial class StageRuntime
         private readonly int[] _pic = new int[LayerCount];
         private readonly (int Mode, int A, int B, int Rgb)[] _fx = new (int, int, int, int)[LayerCount];
         private readonly bool[] _pending = new bool[LayerCount];
+        private ulong _rules;
 
         internal LookAheadScan(StageRuntime stage)
         {
@@ -74,11 +75,25 @@ public sealed partial class StageRuntime
                     break;
                 }
 
+                case "STTR":
+                    MarkRule(st, 1);
+                    break;
                 case "FADS":
+                    MarkRule(st, 2);
                     return true;
             }
 
             return false;
+        }
+
+        private void MarkRule(in Statement st, int index)
+        {
+            var args = new StageArgs(st);
+            int rule = args.Has(index) ? args.Expr(index) : 0;
+            if (rule is >= 1 and <= 49)
+            {
+                _rules |= 1UL << rule;
+            }
         }
 
         private void Put(in Statement st)
@@ -188,6 +203,17 @@ public sealed partial class StageRuntime
         /// <param name="done">(picture, grade key) pairs already named.</param>
         public void Flush(List<TextureRef> into, HashSet<(int Pic, int Key)> done)
         {
+            while (_rules != 0)
+            {
+                int rule = System.Numerics.BitOperations.TrailingZeroCount(_rules);
+                _rules &= _rules - 1;
+                // Regular picture indices are nonnegative. Reserve negative indices for masks.
+                if (done.Add((-rule, 0)))
+                {
+                    into.Add(TextureRef.ForPictureTile(4, 85 + rule, 0));
+                }
+            }
+
             for (int l = 0; l < LayerCount; l++)
             {
                 if (!_pending[l])

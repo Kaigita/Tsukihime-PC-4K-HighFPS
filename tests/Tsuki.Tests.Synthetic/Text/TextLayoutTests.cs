@@ -14,6 +14,45 @@ public sealed class TextLayoutTests
 {
     private static readonly FontTables Fonts = SyntheticFont.Create();
 
+    [Theory]
+    [InlineData(BlockDraw.Center, 55f)]
+    [InlineData(BlockDraw.Right, 105f)]
+    public void EmptyLinesPastTheFixedMetricsTableHaveZeroWidth(int flags, float expected)
+    {
+        var block = new TextBlock
+        {
+            NLines = 65, WidthArg = 100, Leading = 2,
+            LineGlyphs = new ushort[32], LineWidth = new float[32], LineHeight = new float[32],
+            Records = [], Classes = [], WordLen = [],
+        };
+        (float[] xs, float[] ys, float height) = BlockDraw.LineOffsets(block, 5, 3, flags);
+        Assert.Equal(expected, xs[64]);
+        Assert.Equal(131f, ys[64]);
+        Assert.Equal(130f, height);
+        Assert.Empty(BlockDraw.BlockQuads(block, 5, 3, flags));
+    }
+
+    [Fact]
+    public void ReusedGeometryCarriesNoGlyphOrOpacityIntoTheNextLayout()
+    {
+        var output = new List<Quad>();
+        foreach (var c in SyntheticLayoutCases.Cases)
+        {
+            var block = TextLayout.Layout(Encoding.UTF8.GetBytes(c.Text), c.Lang, Fonts, new LayoutParams(Flags: c.Flags, Window: c.Window));
+            int flags = BlockDraw.Shadow | BlockDraw.Center | BlockDraw.Outline | BlockDraw.VCenter;
+            foreach (double head in new[] { 768.0, 3.125, 0.25 })
+            {
+                var expected = BlockDraw.BlockQuads(block, 12, 34, flags, 0.75, head, head - 1, 0.8, true, false, c.Lang, (1, 2, 3));
+                Assert.Same(output, BlockDraw.WriteQuads(output, block, 12, 34, flags, 0.75, head, head - 1, 0.8, true, false, c.Lang, (1, 2, 3)));
+                Assert.Equal(expected, output);
+            }
+        }
+
+        var empty = TextLayout.Layout(ReadOnlySpan<byte>.Empty, Language.En, Fonts);
+        BlockDraw.WriteQuads(output, empty, 0, 0, 0, 1, 768, 768, 1, true, false, Language.En);
+        Assert.Empty(output);
+    }
+
     public static TheoryData<string> CaseNames() => [.. SyntheticLayoutCases.Cases.Select(c => c.Name)];
 
     [Theory]

@@ -6,6 +6,40 @@ namespace Tsuki.Tests.Synthetic.Ui;
 
 public sealed class ConfigTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(132)]
+    [InlineData(300)]
+    public void InstantSamplesNeverBlinkAndChangingTheSpeedRestartsTyping(int delay)
+    {
+        var sample = new ConfigScreen.TextPreview();
+        for (int i = 0; i < 1200; i++)
+        {
+            sample.Step(0, delay);
+            Assert.Equal(768f, sample.Revealed);
+            Assert.Equal(768f, sample.Opaque);
+        }
+
+        sample.Step(35, delay);
+        Assert.InRange(sample.Revealed, 0.4f, 0.5f);
+        Assert.Equal(0f, sample.Opaque);
+        int cycles = 0;
+        for (int i = 0; i < 1200; i++)
+        {
+            float previous = sample.Revealed;
+            sample.Step(35, delay);
+            if (sample.Revealed < previous)
+            {
+                cycles++;
+            }
+        }
+
+        Assert.True(cycles > 1);
+        sample.Step(0, delay);
+        Assert.Equal(768f, sample.Opaque);
+    }
+
     private static (UiRoot Root, PreviewServices Services, ConfigScreen Screen) Open(Action<PreviewServices>? tweak = null, bool fromMenu = true)
     {
         var services = new PreviewServices(Language.En);
@@ -284,6 +318,20 @@ public sealed class ConfigTests
         UiTestKit.Press(root, PadButtons.Decide);
         Assert.Equal(41, s.Config.MusicVolume);
         Assert.Equal(41, s.Config.MusicVolumeCopy);
+    }
+
+    [Fact]
+    public void ClampedSliderOnlyCommitsWhenItAlsoRepairsTheMovieVolume()
+    {
+        (UiRoot root, PreviewServices s, ConfigScreen screen) = Open();
+        UiTestKit.Press(root, PadButtons.R1);
+        UiTestKit.Run(root, 40);
+        s.Config.MusicVolume = 100;
+        s.Config.MusicVolumeCopy = 40;
+        screen.Change(new Ctl(CtlKind.Plus, 0), 0);
+        Assert.Equal(100, s.Config.MusicVolumeCopy);
+        screen.Change(new Ctl(CtlKind.Plus, 0), 0);
+        Assert.Single(s.Calls, x => x == "config Volume");
     }
 
     [Fact]

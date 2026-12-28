@@ -85,7 +85,7 @@ public sealed partial class LauncherModel
     /// <summary>"Check for updates when the launcher starts" (settings.ini <c>update_check</c>, on when the key is absent; always off for a personal build).</summary>
     public bool CheckForUpdatesOnStart
     {
-        get => !UpdatesOff && (_profile.Settings.UpdateCheck ?? true);
+        get => !UpdatesOff && (_profile.Settings.UpdateCheck ?? !LocalEdition);
         set
         {
             if (!UpdatesOff)
@@ -183,13 +183,15 @@ public sealed partial class LauncherModel
     public bool UpdateWorking => _updateStage is UpdateStage.Working or UpdateStage.Restarting;
 
     /// <summary>"Update now", or "Try again" after a failure.</summary>
-    public string UpdatePrimaryLabel => _updateStage == UpdateStage.Failed ? "Try again" : "Update now";
+    public string UpdatePrimaryLabel => LocalEdition ? "Install upstream build"
+        : _updateStage == UpdateStage.Failed ? "Try again" : "Update now";
 
     /// <summary>"Later", or "Close" after a failure.</summary>
     public string UpdateSecondaryLabel => _updateStage == UpdateStage.Failed ? "Close" : "Later";
 
     /// <summary>"Update to v0.1.4".</summary>
-    public string UpdateOverlayTitle => _update is null ? "Update" : $"Update to {_update.Tag}";
+    public string UpdateOverlayTitle => LocalEdition ? "Replace the enhanced build?"
+        : _update is null ? "Update" : $"Update to {_update.Tag}";
 
     /// <summary>"You have v0.1.3  ·  pre-release  ·  105.3 MB download".</summary>
     public string UpdateVersionLine => _update is null
@@ -297,7 +299,10 @@ public sealed partial class LauncherModel
         if (_update is not null)
         {
             ShowUpdate();
-            await RunUpdateAsync();
+            if (!LocalEdition)
+            {
+                await RunUpdateAsync();
+            }
             return;
         }
 

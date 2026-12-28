@@ -34,6 +34,24 @@ public sealed class StoryScreenTests
     }
 
     [Fact]
+    public void HistoryAndVoiceTargetsStayTogetherUntilTheNextOpen()
+    {
+        (UiRoot root, PreviewServices services, BacklogScreen screen) = OpenBacklog();
+        services.SetBacklog([Page(101)]);
+        UiTestKit.Run(root, 4);
+        Assert.Equal(5, screen.Count);
+        UiTestKit.Press(root, PadButtons.Up);
+        UiTestKit.Press(root, PadButtons.Up);
+        Assert.Equal(2, screen.Page);
+        Assert.NotEmpty(BacklogGlyphs(root));
+        root.Step(new InputFrame { Frame = 700, ShellPressed = ShellActions.ReplayVoice });
+        Assert.Contains("backlog voice 77", services.Calls);
+        root.Clear();
+        Assert.True(root.OpenBacklog());
+        Assert.Equal(1, Assert.IsType<BacklogScreen>(root.Top).Count);
+    }
+
+    [Fact]
     public void UpAndDownStepPagesAndAFreshPressWrapsHeldRepeatsDoNot()
     {
         (UiRoot root, _, BacklogScreen screen) = OpenBacklog();
@@ -108,6 +126,151 @@ public sealed class StoryScreenTests
         Assert.Contains("backlog voice 77", s.Calls);
         UiTestKit.Point(root, 40f * 3f, 300f * (1080f / 344.7f), click: true);
         Assert.IsType<ConfirmDialog>(root.Top);
+    }
+
+    private static (UiRoot Root, PreviewServices Services) OpenContinuedPage(string first, string second, int voice = 22)
+    {
+        var services = new PreviewServices(Language.Ja);
+        services.SetBacklog([
+            new BacklogPage([
+                new BacklogMessage(Encoding.UTF8.GetBytes(first), 0, 11),
+                new BacklogMessage(Encoding.UTF8.GetBytes(second), 63, voice),
+                new BacklogMessage("う"u8.ToArray(), 0, 33)]),
+            new BacklogPage([new BacklogMessage("@xえ"u8.ToArray(), 0, 44)])]);
+        UiRoot root = UiTestKit.Root(services);
+        Assert.True(root.OpenBacklog());
+        UiTestKit.Run(root, 30);
+        return (root, services);
+    }
+
+    // The guide uses UI tiles. Each story glyph contributes an outline and a fill at the same position.
+    private static DrawCmd[] BacklogGlyphs(UiRoot root) => [.. UiTestKit.Draw(root).Commands.ToArray()
+        .Where(c => c.Texture.Kind == TextureKind.GlyphPage && (c.V0.Rgba & 0xFFFFFF) != 0)];
+
+    private static void ClickGlyph(UiRoot root, DrawCmd glyph) =>
+        UiTestKit.Point(root, (glyph.V0.X + glyph.V3.X) / 2f, (glyph.V0.Y + glyph.V3.Y) / 2f, click: true);
+
+    [Fact]
+    public void BacklogContinuesOnThePreviousLineAndResetsAtPageBoundaries()
+    {
+        (UiRoot root, _) = OpenContinuedPage("ああ", "@xいい");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        Assert.Equal(5, glyphs.Length);
+        Assert.InRange(Math.Abs(glyphs[2].V0.Y - glyphs[1].V0.Y), 0f, 3f);
+        Assert.True(glyphs[2].V0.X > glyphs[1].V0.X + 40f);
+        Assert.True(glyphs[4].V0.Y > glyphs[3].V0.Y + 60f);
+        Assert.Equal(glyphs[0].V0.X, glyphs[4].V0.X);
+        UiTestKit.Press(root, PadButtons.Up);
+        Assert.Equal(glyphs[0].V0.X, Assert.Single(BacklogGlyphs(root)).V0.X);
+        UiTestKit.Press(root, PadButtons.Down);
+        Assert.Equal(glyphs[2].V0.X, BacklogGlyphs(root)[2].V0.X);
+    }
+
+    [Fact]
+    public void BacklogSharedLineClicksReplayTheVoiceUnderThePointer()
+    {
+        (UiRoot root, PreviewServices services) = OpenContinuedPage("ああ", "@xいい");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        ClickGlyph(root, glyphs[0]);
+        ClickGlyph(root, glyphs[2]);
+        ClickGlyph(root, glyphs[3]);
+        ClickGlyph(root, glyphs[4]);
+        Assert.Equal(["backlog voice 11", "backlog voice 22", "backlog voice 22", "backlog voice 33"],
+            services.Calls.Where(c => c.StartsWith("backlog voice ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void ClickingRubyAboveTheFirstRowReplaysItsMessageIncludingAContinuation()
+    {
+        (UiRoot root, PreviewServices services) = OpenContinuedPage("<あ|あ>", "@x<い|い>");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        Assert.Equal(5, glyphs.Length);
+        DrawCmd[] ruby = [.. glyphs.OrderBy(c => c.V0.Y).Take(2).OrderBy(c => c.V0.X)];
+        foreach (DrawCmd mark in ruby)
+        {
+            ClickGlyph(root, mark);
+            Assert.IsType<BacklogScreen>(root.Top);
+        }
+
+        Assert.Equal(["backlog voice 11", "backlog voice 22"],
+            services.Calls.Where(c => c.StartsWith("backlog voice ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void BacklogClickingASilentContinuationStillAsksForTheJump()
+    {
+        (UiRoot root, PreviewServices services) = OpenContinuedPage("ああ", "@xいい", -1);
+        ClickGlyph(root, BacklogGlyphs(root)[2]);
+        Assert.IsType<ConfirmDialog>(root.Top);
+        Assert.DoesNotContain("backlog voice 11", services.Calls);
+    }
+
+    [Fact]
+    public void BacklogContinuationAfterAFullLineWrapsAndPushesTheFollowingMessageDown()
+    {
+        (UiRoot root, PreviewServices services) = OpenContinuedPage(new string('あ', 28), "@xい");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        Assert.Equal(30, glyphs.Length);
+        Assert.True(glyphs[28].V0.Y > glyphs[27].V0.Y + 60f);
+        Assert.True(glyphs[29].V0.Y > glyphs[28].V0.Y + 60f);
+        Assert.Equal(glyphs[0].V0.X, glyphs[28].V0.X);
+        ClickGlyph(root, glyphs[0]);
+        ClickGlyph(root, glyphs[28]);
+        Assert.Contains("backlog voice 11", services.Calls);
+        Assert.Contains("backlog voice 22", services.Calls);
+    }
+
+    [Fact]
+    public void BacklogRightmostContinuationCanBeClickedWithoutExtendingTheBlankJumpArea()
+    {
+        (UiRoot root, PreviewServices services) = OpenContinuedPage(new string('あ', 27), "@xい");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        DrawCmd last = glyphs[27];
+        float x = last.V0.X + 0.8f * (last.V3.X - last.V0.X);
+        Assert.True(x > 543f * UiMetrics.UnitX, $"test point {x} must be in the right margin");
+        UiTestKit.Point(root, x, (last.V0.Y + last.V3.Y) / 2f, click: true);
+        Assert.Contains("backlog voice 22", services.Calls);
+        UiTestKit.Point(root, 1790f, 180f, click: true);
+        UiTestKit.Point(root, 1790f, 800f, click: true);
+        Assert.IsType<BacklogScreen>(root.Top);
+        Assert.Single(services.Calls, c => c.StartsWith("backlog voice ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BacklogChainedContinuationsStartOnTheLastLineOfThePrecedingMessage()
+    {
+        var services = new PreviewServices(Language.Ja);
+        services.SetBacklog([new BacklogPage([
+            new BacklogMessage("ああ^い"u8.ToArray(), 0, 11),
+            new BacklogMessage("@xう"u8.ToArray(), 63, 22),
+            new BacklogMessage("@xえ"u8.ToArray(), 63, 33)])]);
+        UiRoot root = UiTestKit.Root(services);
+        Assert.True(root.OpenBacklog());
+        UiTestKit.Run(root, 30);
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        Assert.Equal(5, glyphs.Length);
+        Assert.True(glyphs[2].V0.Y > glyphs[0].V0.Y + 60f);
+        for (int i = 2; i <= 4; i++)
+        {
+            Assert.InRange(Math.Abs(glyphs[i].V0.Y - glyphs[2].V0.Y), 0f, 3f);
+            if (i > 2)
+            {
+                Assert.True(glyphs[i].V0.X > glyphs[i - 1].V0.X + 40f);
+            }
+
+            ClickGlyph(root, glyphs[i]);
+        }
+
+        Assert.Equal(["backlog voice 11", "backlog voice 22", "backlog voice 33"],
+            services.Calls.Where(c => c.StartsWith("backlog voice ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void BacklogExplicitXStillUsesTheScriptPosition()
+    {
+        (UiRoot root, _) = OpenContinuedPage("ああ", "@x120い");
+        DrawCmd[] glyphs = BacklogGlyphs(root);
+        Assert.Equal(120f * UiMetrics.UnitX, glyphs[2].V0.X - glyphs[0].V0.X, 2);
     }
 
     [Fact]

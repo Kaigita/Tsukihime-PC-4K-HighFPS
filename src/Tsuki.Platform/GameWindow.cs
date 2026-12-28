@@ -95,8 +95,8 @@ public sealed unsafe partial class GameWindow : IDisposable
     /// <summary>The SDL window id, as carried by window and keyboard events.</summary>
     public uint WindowId => (uint)SDL_GetWindowID(Handle);
 
-    /// <summary>True when SDL reports the window as fullscreen.</summary>
-    public bool IsFullscreen => (SDL_GetWindowFlags(Handle) & SDL_WindowFlags.SDL_WINDOW_FULLSCREEN) != 0;
+    /// <summary>True for a monitor-sized Windows window or SDL fullscreen on other platforms.</summary>
+    public bool IsFullscreen => _windowed.HasValue || (SDL_GetWindowFlags(Handle) & SDL_WindowFlags.SDL_WINDOW_FULLSCREEN) != 0;
 
     /// <summary>True while the window is maximized (its size then is the work area's, not the windowed size to remember; package K19).</summary>
     public bool IsMaximized => (SDL_GetWindowFlags(Handle) & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0;
@@ -114,6 +114,17 @@ public sealed unsafe partial class GameWindow : IDisposable
 
     /// <summary>True when presents are paced by vsync (visible window, swap interval not 0).</summary>
     public bool VsyncPaced => !IsHidden && Context.SwapInterval != 0;
+
+    /// <summary>Current refresh rate of the display holding the window, including fractional modes.</summary>
+    public float RefreshRate
+    {
+        get
+        {
+            SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(Handle));
+            float hz = mode == null ? 0f : mode->refresh_rate;
+            return hz is >= 20f and <= 1000f ? hz : 60f;
+        }
+    }
 
     /// <summary>The drawable size in pixels.</summary>
     public (int Width, int Height) PixelSize
@@ -239,13 +250,20 @@ public sealed unsafe partial class GameWindow : IDisposable
     /// </summary>
     public bool SetFullscreen(bool fullscreen)
     {
-        FullscreenRequested = fullscreen;
-        if (fullscreen && !SDL_SetWindowFullscreenMode(Handle, null))
+        if (OperatingSystem.IsWindows())
+        {
+            bool changed = fullscreen ? EnterBorderless() : LeaveBorderless();
+            FullscreenRequested = _windowed.HasValue;
+            return changed;
+        }
+
+        if ((fullscreen && !SDL_SetWindowFullscreenMode(Handle, null)) || !SDL_SetWindowFullscreen(Handle, fullscreen))
         {
             return false;
         }
 
-        return SDL_SetWindowFullscreen(Handle, fullscreen);
+        FullscreenRequested = fullscreen;
+        return true;
     }
 
     internal void NoteFullscreenFromEvent(bool fullscreen) => FullscreenRequested = fullscreen;
@@ -390,6 +408,7 @@ public sealed unsafe partial class GameWindow : IDisposable
 
         if (_window != null)
         {
+            _windowed = null;
             SDL_DestroyWindow(_window);
             _window = null;
             Sdl.Release(PlatformSubsystems.Video);

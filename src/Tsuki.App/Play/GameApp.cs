@@ -1,6 +1,7 @@
 // The game: window, GPU, audio, movies, saves and the 60 Hz loop around AppRuntime (ARCHITECTURE 3.4, 6.2; package K6). Also the verification mode for agents
 // (--hidden --mute --autoplay --script --shot-at ...): the same code with a hidden window, no audio device and scripted input.
 using System.Diagnostics;
+using System.Runtime;
 using System.Text;
 using Tsuki.App.Services;
 using Tsuki.Data;
@@ -171,6 +172,7 @@ internal sealed class GameApp : IDisposable
     private int _tourScenes;
     private InputScript? _script;
     private string _savePath = "";
+    private bool _finishedInterruptedCommit;
     private SaveStore _store = null!;
     private Language _lang;
     private readonly float[] _muteBuffer = new float[1600];
@@ -190,7 +192,22 @@ internal sealed class GameApp : IDisposable
     private static readonly TimeSpan TrophyIconPatience = TimeSpan.FromSeconds(10);
 
     private bool _focused = true;
+    private long _refreshCheck;
+    private bool _paceBelowRefresh;
     private long _renderedFrame = -1;
+    private readonly FrameMotion _motion = new();
+    private readonly RefreshClock _refresh = new(Stopwatch.Frequency);
+    private long _phaseTime;
+    private long _logicDue;
+    private long _motionSamples;
+    private long _motionTicks;
+    private long _reusedFrames;
+    private long _idleFrames;
+    private bool _restoreInteractiveGc;
+    private long _lastWhole;
+    private (int Width, int Height) _lastSize;
+    private long _lastMovieUploads;
+    private (int Mode, Language Language, long Restores, int Script) _screen;
     private Exception? _reportedFault;
     private float _peak;
     private readonly HashSet<TextureRef> _reportedMissing = [];
@@ -428,6 +445,14 @@ internal sealed class GameApp : IDisposable
 
     private int Play()
     {
+        PrimeWorkers();
+        if (!_args.Fast && !_args.VirtualMovies)
+        {
+            // Compile the parallel colour conversion before opening GL. On
+            // Windows a first worker start can otherwise block a texture upload.
+            YuvConverter.ToRgba(new VideoFrame(16, 4), new byte[16 * 4 * 4]);
+        }
+
         FfmpegVersion ff = FfmpegLibrary.Load();
         _log.WriteLine($"{AppIdentity.ProductName} {AppIdentity.Version}; FFmpeg {ff.Build} from {FfmpegLibrary.RootPath}");
         if (OperatingSystem.IsLinux())
@@ -478,8 +503,15 @@ internal sealed class GameApp : IDisposable
             _placement = placed;
             (int rw, int rh) = _startup.RequestedWindowSize;
             _log.WriteLine($"window: {placed}{(placed.Clamped ? $" (settings asked for {rw} x {rh})" : string.Empty)}{(!placed.MonitorMatched && _startup.Data.Monitor is { } m ? $"; monitor {m} of settings.ini is not attached" : string.Empty)}");
+            // Size the ordinary Windows window before the first Show. The player should never see a
+            // decorated startup window stretched to the monitor and then switched a second time.
+            bool borderless = OperatingSystem.IsWindows() && _startMode.Fullscreen && _window.SetFullscreen(true);
             _window.Show();
-            if (_startMode.FullscreenAtShow)
+            if (borderless)
+            {
+                _log.WriteLine($"window: borderless window, {_window.PixelSize.Width} x {_window.PixelSize.Height} pixels, {_window.RefreshRate:F2} Hz");
+            }
+            else if (_startMode.FullscreenAtShow)
             {
                 bool accepted = _window.SetFullscreen(true);
                 if (_startMode.Source == StartWindowSource.SteamDeckDefault)
@@ -495,6 +527,16 @@ internal sealed class GameApp : IDisposable
 
         _device = GlDevice.Create(_window.GetProcAddress);
         _log.WriteLine($"{_window.Context}; {_device.Info}");
+        // In the Windows NVIDIA GL path, creating a background GC thread again
+        // after an idle page can stall Swap for 60-110 ms. The workstation heap
+        // in this game is small enough for short foreground collections instead.
+        if (OperatingSystem.IsWindows() && _device.Info.Vendor.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+            && !GCSettings.IsServerGC && GCSettings.LatencyMode == GCLatencyMode.Interactive)
+        {
+            GCSettings.LatencyMode = GCLatencyMode.Batch;
+            _restoreInteractiveGc = true;
+        }
+
         PresentBlank();                 // a black, responsive window at once: the set-up below takes over a second, and nothing was presented during it (package R1)
 
         string? folder = ResolveGameFolder();
@@ -809,6 +851,53 @@ internal sealed class GameApp : IDisposable
         new EventPump(_window, null).Pump(new List<PlatformEvent>());
     }
 
+    // On Windows the first pool expansion during simultaneous audio decodes can
+    // block the graphics driver at Swap. Start a small group while loading the
+    // game, before opening the GL context. The game thread never joins the group.
+    private static void PrimeWorkers()
+    {
+        int width = Math.Min(4, Environment.ProcessorCount);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // Keep this small reserve across long reading pauses. This is local to
+        // this process and does not raise the minimum or maximum worker counts.
+        const string reserve = "System.Threading.ThreadPool.ThreadsToKeepAlive";
+        if (AppContext.GetData(reserve) is null)
+        {
+            AppContext.SetData(reserve, width.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (ThreadPool.ThreadCount >= width)
+        {
+            return;
+        }
+
+        object gate = new();
+        int ready = 0;
+        void Arrive(object? state)
+        {
+            lock (gate)
+            {
+                if (++ready == width)
+                {
+                    Monitor.PulseAll(gate);
+                }
+                else
+                {
+                    Monitor.Wait(gate, 25);
+                }
+            }
+        }
+
+        for (int i = 0; i < width; i++)
+        {
+            ThreadPool.QueueUserWorkItem(Arrive);
+        }
+    }
+
     private void OpenMedia()
     {
         _mixer = new AudioMixer();
@@ -843,10 +932,27 @@ internal sealed class GameApp : IDisposable
 
     private void OpenRenderer()
     {
-        _compositor = new GpuCompositor(_device.Gl, 1920, 1080);
-        // the texture cache cap follows the card's dedicated memory (a third of it, 512..1536 MiB; K11 section 8, package R1): the driver holds about twice the cap for it
+        // Script positions, the hit-test canvas and the dimensions of the original assets stay unchanged.
+        int scale = _startup.Data.RenderScale;
+        try
+        {
+            _compositor = new GpuCompositor(_device.Gl, Viewport.CanvasWidth * scale, Viewport.CanvasHeight * scale);
+        }
+        catch (RenderTargetAllocationException ex) when (scale == 2)
+        {
+            _log.WriteLine($"4K unavailable: {ex.Message}. Using 1080p for this session.");
+            scale = 1;
+            _compositor = new GpuCompositor(_device.Gl, Viewport.CanvasWidth, Viewport.CanvasHeight);
+        }
+        _log.WriteLine($"render: {_compositor.Width} x {_compositor.Height} (canvas scale {scale}x)");
+        _log.WriteLine($"enhancements: 4K={_startup.Data.Enhance4K == true}, high_frame_rate={_startup.Data.HighFrameRate == true}, frame_limit={_startup.Data.FrameLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "auto"}");
+        // Allow two more scene sets on large dedicated adapters. Keep the spare pool bounded.
         (long Bytes, string Name)? adapter = VideoMemory.Dedicated(_device.Info.ToString());
         long cacheCap = VideoMemory.CacheCapacity(adapter?.Bytes);
+        if (adapter is { Bytes: >= 12L << 30 })
+        {
+            cacheCap = 3L << 30;
+        }
         // a verification run can ask for a smaller card's cache (TSUKI_TEXTURE_CACHE_MIB): the hold for textures of issue #13 only shows with the 512 MiB cap
         if (long.TryParse(Environment.GetEnvironmentVariable("TSUKI_TEXTURE_CACHE_MIB"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long mib) && mib is >= 64 and <= 8192)
         {
@@ -856,13 +962,13 @@ internal sealed class GameApp : IDisposable
         _log.WriteLine(adapter is { } a
             ? $"texture cache: {cacheCap >> 20} MiB (adapter \"{a.Name}\" has {a.Bytes >> 20} MiB dedicated)"
             : $"texture cache: {cacheCap >> 20} MiB (adapter memory unknown)");
-        _cache = new TextureCache(_device.Gl, cacheCap, cacheCap / 6)
+        _cache = new TextureCache(_device.Gl, cacheCap, Math.Min(256L << 20, cacheCap / 6))
         {
             // the STEC / SNX colour kernel (package K7) recolours picture tiles whose key carries a grade, on the decode workers
             Grader = TileGrader.FromEboot(_source.Tables.Reader),
         };
         _feeder = new TextureFeeder(_source, _cache);
-        _executor = new DisplayListExecutor(_compositor, _cache);
+        _executor = new DisplayListExecutor(_compositor, _cache, scale);
         _feeder.MovieFrames = slot => _movies.CurrentFrame(slot);
     }
 
@@ -910,7 +1016,11 @@ internal sealed class GameApp : IDisposable
         bool startupApplied = _startup.ApplyToConfig(store.SystemData.Block.Config, _args.Language is not null, _args.WindowModeChoice);
         _log.WriteLine(_startMode.LogLine);
 
-        _services = new AppServices(parts);
+        _services = new AppServices(parts)
+        {
+            AutomaticWrites = new AutomaticSaveQueue(),
+            RefreshBackupAfterRecovery = _finishedInterruptedCommit,
+        };
         if (startupApplied)
         {
             _services.Commit();         // the choice survives a crash of this run
@@ -1057,7 +1167,7 @@ internal sealed class GameApp : IDisposable
     /// </summary>
     private void StartPrewarm()
     {
-        Language language = _args.Language is { } l ? (Language)l : Language.En;
+        Language language = _services.Language;
         var thread = new Thread(() =>
         {
             try
@@ -1068,7 +1178,13 @@ internal sealed class GameApp : IDisposable
                         SeLookup = (name, flags) => _source.SoundEffectNames.Lookup(name, flags)?.Index,
                         Layouts = new GamePictureLayouts(_source),
                     },
-                    new GameOptions { Language = language, Sound = false, VirtualMovies = true, RandomSeed = 1 });
+                    new GameOptions { Language = language, Sound = true, VirtualMovies = true, RandomSeed = 1 });
+                // Exercise the virtual sound clock, history and look-ahead on this isolated host.
+                // Never connect a player, file path, texture feeder or live save callbacks here.
+                var scratch = new SaveStore();
+                AdvHistorySink history = host.AttachHistory(scratch);
+                var upcoming = new List<TextureRef>();
+                int prologue = host.NewGameSceneId();
                 host.NewGame(_source.Eboot.GameFlow.SceneId(1));
                 var list = new DisplayList(8192);
                 for (int i = 0; i < 1200 && host.Phase == GamePhase.Running && !_prewarmStop; i++)
@@ -1077,6 +1193,81 @@ internal sealed class GameApp : IDisposable
                     list.Reset(i);
                     host.Step(new InputFrame { Frame = i, Pressed = (i & 1) == 0 ? PadButtons.Decide : PadButtons.None }, list);
                     list.Seal();
+                    _ = host.TakeAudioCommands();
+                    if (i < 8)
+                    {
+                        upcoming.Clear();
+                        host.LookAhead(upcoming);
+                    }
+                }
+
+                // Lay out the menu with isolated, in-memory services. This compiles
+                // the controls and the font paths without opening a live screen,
+                // touching the player's settings or calling GL from this thread.
+                if (!_prewarmStop)
+                {
+                    var preview = new PreviewServices(language, usedSlots: 0) { PromptSetting = PromptSetting.Keyboard };
+                    UiRoot root = UiPreview.Open("config-system", _source, preview, frames: 32);
+                    for (int tab = 0; tab < 3 && !_prewarmStop; tab++)
+                    {
+                        list.Reset(tab);
+                        root.Draw(list);
+                        list.Seal();
+                        if (tab < 2)
+                        {
+                            root.Step(new InputFrame { Frame = root.Context.Frame + 1, Pressed = PadButtons.R1 });
+                            UiPreview.Run(root, 32);
+                        }
+                    }
+                }
+
+                // Loading and switching language both rebuild the stage from a saved slot.
+                // Use a memory-only snapshot to warm that path without changing a real slot.
+                if (!_prewarmStop && scratch.SaveManual(0, history.History.Staging, SlotDate.FromDateTime(DateTime.Now)))
+                {
+                    // Warm both codecs including zlib before the first quick save.
+                    SlotThumbnail thumb = ThumbnailCodec.Encode(1, 1, [0, 0, 0, 255]);
+                    _ = ThumbnailCodec.Decode(thumb);
+                    scratch.SystemData.CaptureGlobalsFrom(host.Vars);
+                    _ = SaveFile.ToBytes(scratch);
+                    host.LoadSlot(scratch, 0);
+                }
+
+                // Exercise common first-open paths on the same private data source.
+                // Preview services use in-memory slots and never call the renderer.
+                foreach (string name in new[] { "title", "load", "banner", "confirm-quickload", "backlog" })
+                {
+                    if (_prewarmStop)
+                    {
+                        return;
+                    }
+
+                    var preview = new PreviewServices(language, usedSlots: 1) { PromptSetting = PromptSetting.Keyboard };
+                    UiRoot root = UiPreview.Open(name, _source, preview);
+                    list.Reset(0);
+                    root.Draw(list);
+                    list.Seal();
+                    root.Clear();
+                }
+
+                if (!_prewarmStop)
+                {
+                    // A fresh profile reaches the movie command before the normal story.
+                    // Use only the scratch host and its virtual clock. Do not open a decoder.
+                    // It reaches _TOMP at step 68 here. Stop early, or after two simulated
+                    // seconds if the script has a different opening.
+                    host.NewGame(prologue);
+                    for (int i = 0; i < 120 && host.Phase == GamePhase.Running && !host.MovieActive && !_prewarmStop; i++)
+                    {
+                        list.Reset(i);
+                        host.Step(new InputFrame { Frame = i }, list);
+                        list.Seal();
+                    }
+                }
+
+                if (!_prewarmStop)
+                {
+                    GpuCompositor.PreparePageMethods();
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -1166,6 +1357,7 @@ internal sealed class GameApp : IDisposable
                 if (SaveFile.FinishInterruptedCommit(_savePath) is { } finished)
                 {
                     _log.WriteLine($"save file {_savePath} was not there: a save had been cut off before its end, and its file {Path.GetFileName(finished)} is the save file now");
+                    _finishedInterruptedCommit = true;
                 }
 
                 store = SaveFile.ReadWithFallback(_savePath, out bool backup);
@@ -1263,7 +1455,7 @@ internal sealed class GameApp : IDisposable
         }
 
         // the window mode of the last run (decided at start; the Steam Deck's was asked for when the window was shown)
-        if (!_hidden && _startMode.FullscreenAfterSetUp)
+        if (!_hidden && _startMode.FullscreenAfterSetUp && !(OperatingSystem.IsWindows() && _window.IsFullscreen))
         {
             bool accepted = _window.SetFullscreen(true);
             if (!accepted && RunReport.Enabled)
@@ -1290,6 +1482,7 @@ internal sealed class GameApp : IDisposable
         _holdMode = !_args.Fast && _shotAt.Count == 0 && !_args.ShotOnChoice && _args.SweepDir is null && (_script is null || !_script.Entries.Any(e => e.Verb == "shot"));
         long start = Stopwatch.GetTimestamp();
         var clock = new FixedStepClock(Stopwatch.Frequency, start);
+        _refreshCheck = start;
         bool running = true;
         long frame = 0;
         long limit = _args.Seconds > 0 ? start + (long)(_args.Seconds * Stopwatch.Frequency) : long.MaxValue;
@@ -1300,8 +1493,15 @@ internal sealed class GameApp : IDisposable
         bool reportSize = RunReport.Enabled;            // the drawable size after a start or a fullscreen change goes to the log once (Linux and macOS)
         while (running)
         {
+            long passStart = Stopwatch.GetTimestamp();
+            long shown = _presents;
             events.Clear();
             pump.Pump(events);
+            if (events.Count != 0)
+            {
+                _lastWhole = 0;
+            }
+
             foreach (PlatformEvent e in events)
             {
                 switch (e.Kind)
@@ -1327,6 +1527,10 @@ internal sealed class GameApp : IDisposable
                     case PlatformEventKind.FocusGained:
                         OnFocus(true);
                         break;
+                    case PlatformEventKind.RedrawRequested:
+                        // An exposed back buffer needs a fresh presentation even on an idle page.
+                        _lastWhole = 0;
+                        break;
                     case PlatformEventKind.MouseWheel:
                         _pcInput?.AddWheel(e.Wheel);
                         break;
@@ -1343,7 +1547,11 @@ internal sealed class GameApp : IDisposable
                         break;
                     case PlatformEventKind.FullscreenToggled:
                         // Alt+Enter / F11: the pump switched the window; the state is remembered the way the config screen's row remembers it (package K19)
-                        _display?.NoteFullscreen(e.Fullscreen);
+                        if (e.Accepted)
+                        {
+                            _display?.NoteFullscreen(e.Fullscreen);
+                            _refreshCheck = 0;
+                        }
                         if (RunReport.Enabled)
                         {
                             reportSize = true;
@@ -1355,6 +1563,7 @@ internal sealed class GameApp : IDisposable
 
                         break;
                     case PlatformEventKind.PixelSizeChanged:
+                        _refreshCheck = 0;
                         _display?.NoteResized();
                         if (reportSize)
                         {
@@ -1383,6 +1592,20 @@ internal sealed class GameApp : IDisposable
             }
 
             ApplyFaceIcon();
+            if (_holdMode && passStart >= _refreshCheck)
+            {
+                float screen = _window.RefreshRate;
+                float rate = _focused ? _startup.Data.LimitRefresh(screen) : 60f;
+                _paceBelowRefresh = rate < screen - 0.01f;
+                if (_refresh.Update(rate, passStart))
+                {
+                    _motion.Reset();
+                    Say($"presentation: {_refresh.Rate:F2} Hz, 60 Hz simulation");
+                }
+
+                _refreshCheck = passStart + Stopwatch.Frequency;
+            }
+
             bool rendered = false;
             if (_args.Fast)
             {
@@ -1400,10 +1623,12 @@ internal sealed class GameApp : IDisposable
                 // which ends the run once the pass is done: it ends at the step it asked for, also on a busy machine (a pass after a slow frame took the run
                 // past it: --exit-after 101 ended at step 102)
                 long now = Stopwatch.GetTimestamp();
+                _phaseTime = now;
                 while (running && !_held && !ExitAfterReached && clock.TryNextTick(now, out LogicTick tick))
                 {
                     frame = tick.Frame;
                     StepOnce(tick, list);
+                    _logicDue = clock.NextDueTimestamp;
                     if (_hidden)
                     {
                         running = Render(list, ref stop);
@@ -1417,7 +1642,9 @@ internal sealed class GameApp : IDisposable
                 running = Render(list, ref stop);
             }
 
-            if (_renderCount == 1 && !_firstFrameLogged)
+            // A texture hold can run several render passes without completing the first picture.
+            // Wait for a real swap before SDL's main-thread gamepad discovery can block the loop.
+            if (!_firstFrameLogged && !_held && _presents > 0)
             {
                 _firstFrameLogged = true;
                 Say($"first frame presented at {_wall.ElapsedMilliseconds} ms");
@@ -1428,7 +1655,7 @@ internal sealed class GameApp : IDisposable
                 }
             }
 
-            if (running && _padsPending)
+            if (running && _padsPending && _firstFrameLogged)
             {
                 // behind the first frame, under the boot notice; the step clock resyncs after the stall (FixedStepClock maxLagSteps), so no burst of steps follows
                 _padsPending = false;
@@ -1520,9 +1747,15 @@ internal sealed class GameApp : IDisposable
                 // waiting for decoded tiles: the next pass uploads the next slice; a millisecond's wait instead of a busy spin, which was a full core for the hold with vsync off (package R1)
                 Pacing.WaitUntil(Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 1000));
             }
-            else if (running && !_args.Fast && !_window.VsyncPaced)
+            else if (running && !_args.Fast && (_presents == shown || !_window.VsyncPaced || (_refresh.High && !_motion.Active)
+                || _paceBelowRefresh))
             {
-                Pacing.WaitUntil(clock.NextDueTimestamp);
+                Pacing.WaitUntil(_refresh.High && _motion.Active ? _refresh.Next(passStart) : clock.NextDueTimestamp);
+            }
+            else if (running && !_args.Fast && _window.VsyncPaced)
+            {
+                // An overridden swap interval must not turn an idle menu into a busy loop.
+                Pacing.WaitUntil(passStart + (long)(0.78 * Stopwatch.Frequency / _refresh.Rate));
             }
         }
 
@@ -1573,6 +1806,10 @@ internal sealed class GameApp : IDisposable
     private void OnFocus(bool focused)
     {
         _focused = focused;
+        // Re-evaluate pacing on the next pass. A brief switch away and back can fit entirely between
+        // two periodic monitor polls. Do not leave a static page waiting for the idle-present timeout.
+        _refreshCheck = 0;
+        _lastWhole = 0;
         ApplyBackgroundMute();
     }
 
@@ -1610,6 +1847,9 @@ internal sealed class GameApp : IDisposable
     private bool _holdGivenUp;              // the hold for this frame's textures was given up (TextureHold): no new hold until a frame is complete again
     private int _overCapScript = -1;        // the script whose frame larger than the cache's cap was last logged
     private long _overCapBytes;             // and that frame's size
+    private long _peakDrawBytes;
+    private int _peakDrawScript;
+    private long _culledQuads;
     private int _loggedMissing;             // the count of the last "textures of this frame are not resident" line (said again only when it changes)
     private double _holdAgeMs;              // how long the loop has waited in this hold (TextureHold.Age: a stall of the loop does not count)
     private long _holdLastPass;
@@ -1675,6 +1915,7 @@ internal sealed class GameApp : IDisposable
             RequestScreenshot("script");
         }
 
+        _runtime.PreviousFrameDrawn = _renderedFrame == _runtime.Frame;
         _runtime.Step(input, tick.NominalTimestamp, list);
         _lastStepTimes = _runtime.LastTimes;
         _feed?.Step(_runtime.Host);
@@ -1832,6 +2073,10 @@ internal sealed class GameApp : IDisposable
 
     private bool Render(DisplayList list, ref string stop)
     {
+        // A display pass can be an intermediate sample or a held frame with no
+        // new game step. Never attribute the previous frame's timings to it.
+        _frameFeedMs = _frameExecMs = _framePresentMs = 0;
+        _frameTiles = 0;
         long t0 = Stopwatch.GetTimestamp();
         bool again = RenderCore(list, ref stop);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -1856,7 +2101,7 @@ internal sealed class GameApp : IDisposable
             }
 
             StepTimes t = _lastStepTimes;
-            string fresh = string.Join(" ", _feeder.LastFresh.Where(k => k.Kind == TextureKind.PictureTile).GroupBy(k => (k.A, k.B, k.D)).Take(4).Select(g => $"{PictureLabel(g.Key.A, g.Key.B)}{(g.Key.D != 0 ? $"/grade{g.Key.D}" : string.Empty)}x{g.Count()}"));
+            string fresh = _frameTiles == 0 ? "" : string.Join(" ", _feeder.LastFresh.Where(k => k.Kind == TextureKind.PictureTile).GroupBy(k => (k.A, k.B, k.D)).Take(4).Select(g => $"{PictureLabel(g.Key.A, g.Key.B)}{(g.Key.D != 0 ? $"/grade{g.Key.D}" : string.Empty)}x{g.Count()}"));
             Say($"hitch {frameMs:F0} ms: steps {_frameStepMs:F0} (last: movies {t.Movies:F0} ui {t.Ui:F0} story {t.Story:F0} media {t.Media:F0} rest {t.Rest:F0} uidraw {t.Draw:F0}), feed {_frameFeedMs:F0} ({_frameTiles} tiles), execute {_frameExecMs:F0}, present {_framePresentMs:F0}; new tiles [{fresh}]; script {_runtime.Host.Script}, ui {_runtime.Ui.Mode}");
         }
 
@@ -1864,16 +2109,37 @@ internal sealed class GameApp : IDisposable
         return again;
     }
 
+    private void PresentPicture(int w, int h)
+    {
+        RenderTarget picture = _compositor.Frame;
+        if (_refresh.High && _motion.Active && !_shotPending && Stopwatch.GetTimestamp() < _logicDue)
+        {
+            picture = _executor.Sample(_motion, _refresh.Fraction(_phaseTime, _logicDue));
+            if (!ReferenceEquals(picture, _compositor.Frame))
+            {
+                _motionSamples++;
+            }
+        }
+
+        _compositor.Present(w, h, picture);
+        _lastWhole = ReferenceEquals(picture, _compositor.Frame) ? Stopwatch.GetTimestamp() : 0;
+        _lastSize = (w, h);
+    }
+
     private bool RenderCore(DisplayList list, ref string stop)
     {
         if (_renderedFrame == _runtime.Frame && !_held)
         {
-            // no new step since the last draw (the monitor runs faster than 60 Hz): show the frame again; re-running a list would capture its own
-            // output as the "previous frame" of a transition
+            // Present from the current interval. Never run the script or capture passes twice.
+            long start = Stopwatch.GetTimestamp();
+            _feeder.PumpReadyTiles();
+            long presenting = Stopwatch.GetTimestamp();
+            _frameFeedMs = Stopwatch.GetElapsedTime(start, presenting).TotalMilliseconds;
             (int w, int h) = _window.PixelSize;
-            _compositor.Present(w, h);
+            PresentPicture(w, h);
             _window.Swap();
             _presents++;
+            _framePresentMs = Stopwatch.GetElapsedTime(presenting).TotalMilliseconds;
             return !_quit;
         }
 
@@ -1906,13 +2172,16 @@ internal sealed class GameApp : IDisposable
                 // the previous picture stays on the screen (the frame target still holds it); poll for the tiles on the next pass of the loop, and present it again at most
                 // once per 60 Hz step (every pass re-presented it before, as fast as the driver allowed with vsync off; package R1)
                 long nowHeld = Stopwatch.GetTimestamp();
-                if (nowHeld - _lastHeldPresent >= Stopwatch.Frequency / 60)
+                _frameFeedMs = Stopwatch.GetElapsedTime(tf0, nowHeld).TotalMilliseconds;
+                _frameTiles = _feeder.Stats.Requested - requested0;
+                if (_firstFrameLogged && nowHeld - _lastHeldPresent >= Stopwatch.Frequency / 60)
                 {
                     _lastHeldPresent = nowHeld;
                     (int hw, int hh) = _window.PixelSize;
                     _compositor.Present(hw, hh);
                     _window.Swap();
                     _presents++;
+                    _framePresentMs = Stopwatch.GetElapsedTime(nowHeld).TotalMilliseconds;
                 }
 
                 return !_quit;
@@ -1920,6 +2189,12 @@ internal sealed class GameApp : IDisposable
 
             _holdGivenUp = true;
             Say(TextureHold.GaveUpLine(heldFor, missing, _feeder.Pending, _runtime.Host.Script, _cache.Stats.ResidentBytes, _cache.CapacityBytes));
+        }
+
+        if (_cache.PinnedBytes > _peakDrawBytes)
+        {
+            _peakDrawBytes = _cache.PinnedBytes;
+            _peakDrawScript = _runtime.Host.Script;
         }
 
         if (TextureHold.SayOverCap(_cache.PinnedBytes, _cache.CapacityBytes, _runtime.Host.Script, _overCapScript, _overCapBytes))
@@ -1932,6 +2207,7 @@ internal sealed class GameApp : IDisposable
         if (_held)
         {
             _held = false;
+            _motion.Reset();
             double heldMs = Stopwatch.GetElapsedTime(_holdStart).TotalMilliseconds;
             _holds++;
             _holdMsTotal += heldMs;
@@ -1940,6 +2216,11 @@ internal sealed class GameApp : IDisposable
             {
                 Say($"held {heldMs:F0} ms for textures (script {_runtime.Host.Script}, {_feeder.Pending} tiles in flight)");
             }
+        }
+
+        if (missing == 0)
+        {
+            _feeder.WarmFont(_services.Language);
         }
 
         _frameFeedMs = Stopwatch.GetElapsedTime(tf0).TotalMilliseconds;
@@ -1956,7 +2237,29 @@ internal sealed class GameApp : IDisposable
         }
 
         bool story = _services.StoryActive && _runtime.Host.Phase == GamePhase.Running;
-        if (!story || !_previousStory)
+        var screen = ((int)_runtime.Ui.Mode, _services.Language, (long)_runtime.Host.RestoreCount, _runtime.Host.Script);
+        if (_screen != screen || story != _previousStory || missing != 0 || _shotPending)
+        {
+            _motion.Reset();
+        }
+
+        _screen = screen;
+        if (missing == 0 && !_shotPending)
+        {
+            _motion.Prepare(list, _runtime.Frame, _refresh.High, story && _previousStory, _runtime.UiCommandStart,
+                TextureRef.ForUiTile(UiSheets.Spark.Set, _services.Language, UiSheets.Spark.Child, 0),
+                checkStillPictures: _holdMode);
+            if (_motion.Active)
+            {
+                _motionTicks++;
+            }
+        }
+
+        long movieUploads = _feeder.Stats.MovieUploads;
+        bool reuse = !_feeder.WaitingForMovie && _lastMovieUploads == movieUploads
+            && _motion.CanReuse(!story, Viewport.CanvasWidth, Viewport.CanvasHeight);
+        _lastMovieUploads = movieUploads;
+        if (!reuse && (!story || !_previousStory))
         {
             // outside the story every frame starts black, and so does the first frame of a story (its transition start captures black); the copy of the last
             // frame without its overlays goes with the clear (GpuCompositor.CleanFrame)
@@ -1965,10 +2268,35 @@ internal sealed class GameApp : IDisposable
 
         _previousStory = story;
         long te0 = Stopwatch.GetTimestamp();
-        ExecuteStats stats = _executor.Execute(list);
+        int frozenEnd = story && !_runtime.Last.StoryStepped && !_runtime.Host.MovieActive && missing == 0
+            ? _runtime.Ui.FrozenBackdropEnd : 0;
+        ExecuteStats stats = reuse ? default : _executor.Execute(list, _motion, frozenEnd, _runtime.FrozenSceneFrame);
+        if (!reuse && !_executor.SamePixels)
+        {
+            _lastThumbnail = null;
+        }
+
+        _culledQuads += stats.Culled;
+        if (reuse)
+        {
+            _reusedFrames++;
+        }
+        else if (stats.MissingTextures != 0)
+        {
+            _motion.Reset();
+        }
         long te1 = Stopwatch.GetTimestamp();
         (int pw, int ph) = _window.PixelSize;
-        _compositor.Present(pw, ph);
+        // Never leave a fractional frame on the display. Refresh even an idle
+        // window periodically, and immediately after input or a size change.
+        bool idle = (reuse || _executor.SamePixels) && _motion.RepeatingPage
+            && !_shotPending && _lastWhole != 0 && _lastSize == (pw, ph)
+            && te1 - _lastWhole < Stopwatch.Frequency / 10;
+        if (!idle)
+        {
+            PresentPicture(pw, ph);
+        }
+
         if (_shotPending)
         {
             // the screenshot key (package K21): the frame letterboxed at the window's size, without the toast and the achievement notice. A frame drawn after the
@@ -1976,12 +2304,21 @@ internal sealed class GameApp : IDisposable
             // of the frame taken before them (v0.1.9: GpuCompositor.ReadPicture)
             _shotPending = false;
             _runtime.Ui.HideToast = false;
-            string path = _screenshots.Save(pw, ph, _compositor.ReadPicture(pw, ph));
+            (byte[] pixels, bool bottomUp) = _compositor.ReadForScreenshot(pw, ph);
+            string path = _screenshots.Save(pw, ph, pixels, bottomUp);
             Say($"screenshot: writing {path} ({pw} x {ph})");
         }
 
-        _window.Swap();
-        _presents++;
+        if (idle)
+        {
+            _idleFrames++;
+        }
+        else
+        {
+            _window.Swap();
+            _presents++;
+        }
+
         _frameExecMs = (te1 - te0) * 1000.0 / Stopwatch.Frequency;
         _framePresentMs = Stopwatch.GetElapsedTime(te1).TotalMilliseconds;
 
@@ -2028,7 +2365,9 @@ internal sealed class GameApp : IDisposable
         {
             foreach (ref readonly DrawCmd c in list.Commands)
             {
-                if (c.Kind == DrawKind.TexturedQuad && c.Texture.Kind != TextureKind.Capture && !_cache.Contains(c.Texture) && _reportedMissing.Add(c.Texture))
+                if (c.Kind == DrawKind.TexturedQuad && c.Texture.Kind != TextureKind.Capture
+                    && !DisplayListExecutor.SkipTile(c, Viewport.CanvasWidth, Viewport.CanvasHeight)
+                    && !_cache.Contains(c.Texture) && _reportedMissing.Add(c.Texture))
                 {
                     Say($"texture not resident: {c.Texture}");
                 }
@@ -2059,10 +2398,14 @@ internal sealed class GameApp : IDisposable
 
     // a save's thumbnail is the last drawn frame without the toast and the achievement notice (v0.1.9: the copy the compositor took before them, when that frame
     // drew one); the frame itself, as shown, keeps them
+    private byte[]? _lastThumbnail;
+
     private (int Width, int Height, byte[] Rgba)? GrabThumbnail()
     {
-        byte[] full = _compositor.Read(_compositor.Picture);
-        return (ThumbnailCodec.Width, ThumbnailCodec.Height, ThumbnailCodec.Downscale(full, _compositor.Width, _compositor.Height));
+        // Encoding only reads these bytes. A second request for the same
+        // canonical picture needs neither a GPU barrier nor a 225 KiB array.
+        byte[] pixels = _lastThumbnail ??= _compositor.ReadReduced(_compositor.Picture, ThumbnailCodec.Width, ThumbnailCodec.Height);
+        return (ThumbnailCodec.Width, ThumbnailCodec.Height, pixels);
     }
 
     private void Shot(string name)
@@ -2136,8 +2479,18 @@ internal sealed class GameApp : IDisposable
             $"timing: step {_stepMsTotal / Math.Max(1, _runtime.Frame):F2} ms mean, {_stepMsMax:F1} ms max; draw+present {_renderMsTotal / Math.Max(1, _renderCount):F2} ms mean, {_renderMsMax:F1} ms max, " +
             $"{_slowFrames} of {_renderCount} draws over 16.7 ms");
         _log.WriteLine($"frames: {_frames}, longest {_frameMsMax:F1} ms, {_hitches33} over 33 ms and {_hitches50} over 50 ms after the first second");
+        _log.WriteLine($"composition: {_reusedFrames} unchanged frames reused, {_executor.PartialFrames} partial redraws");
+        _log.WriteLine($"reading: {_idleFrames} unchanged presentations skipped");
+        _log.WriteLine($"menus: {_executor.FrozenBackgrounds} frozen backgrounds reused");
+        _log.WriteLine($"residency: peak {_peakDrawBytes} pinned bytes (script {_peakDrawScript}), {_culledQuads} invisible quads skipped");
         if (_holdMode)
         {
+            _log.WriteLine($"presentation: {_presents} presents, {_motionTicks} moving ticks, {_motionSamples} fractional draws, {_refresh.Rate:F2} Hz target");
+            if (_motionTicks != 0)
+            {
+                _log.WriteLine($"motion copies: {_compositor.MotionPixels} pixels across {_motionTicks} moving ticks and {_motionSamples} intermediate frames");
+            }
+
             _log.WriteLine($"texture holds: {_holds} times the picture stayed on the screen until its tiles were decoded: {_holdMsTotal:F0} ms in all, longest {_holdMsMax:F0} ms");
         }
         foreach (AudioPlayFailure f in _player.Failures.Take(5))
@@ -2176,6 +2529,7 @@ internal sealed class GameApp : IDisposable
         // touches an unmapped page is an access violation, and .NET ends the process on it (event 1026, "unhandled exception", exit 139 under bash).
         // Quitting while a sound effect or a voice was still decoding crashed the game this way.
         _prewarmStop = true;
+        _services?.FlushAutomaticSaves();
         _trimStop.Set();
         _webSocket?.Dispose();
         bool trimDone = _trimThread?.Join(ShutdownWait) ?? true;
@@ -2206,6 +2560,11 @@ internal sealed class GameApp : IDisposable
 
         _terminate?.Dispose();
         _window?.Dispose();
+        if (_restoreInteractiveGc && GCSettings.LatencyMode == GCLatencyMode.Batch)
+        {
+            GCSettings.LatencyMode = GCLatencyMode.Interactive;
+        }
+
         if (_log != Console.Out)
         {
             _log.Dispose();

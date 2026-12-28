@@ -97,8 +97,8 @@ internal sealed class ScreenshotWriter
         return path;
     }
 
-    /// <summary>Encodes <paramref name="rgba"/> (rows top-down, alpha ignored) and writes it on the thread pool; the result comes through <see cref="TryTakeResult"/>.</summary>
-    public string Save(int width, int height, byte[] rgba)
+    /// <summary>Writes RGBA on a worker, discarding alpha. Window readbacks have bottom-up rows.</summary>
+    public string Save(int width, int height, byte[] rgba, bool bottomUp = false)
     {
         ArgumentNullException.ThrowIfNull(rgba);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -114,12 +114,7 @@ internal sealed class ScreenshotWriter
         {
             try
             {
-                for (int a = 3; a < rgba.Length; a += 4)
-                {
-                    rgba[a] = 255;
-                }
-
-                PngWriter.Write(path, width, height, rgba);
+                PngWriter.Write(path, width, height, rgba, bottomUp, opaque: true);
                 _results.Enqueue(new ScreenshotResult(path, width, height, null));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

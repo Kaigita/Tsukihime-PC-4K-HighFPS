@@ -31,6 +31,22 @@ public sealed class UiPainter
     /// </summary>
     public PromptStyle PromptStyle { get; set; } = PromptStyle.PlayStation;
 
+    // The finite guide table is fixed, but a stick can mean drag or scroll
+    // and menu arrows have extra bindings. Positions and hit boxes stay live.
+    private readonly Dictionary<(PromptStyle, int, int, bool), PromptItem[]> _guideItems = [];
+
+    internal IReadOnlyList<PromptItem> GuideItems(int cell, int word, bool menu)
+    {
+        var key = (PromptStyle, cell, word, menu);
+        if (!_guideItems.TryGetValue(key, out PromptItem[]? items))
+        {
+            items = PromptStyle == PromptStyle.Keyboard ? PromptBindings.Keyboard(cell, word, menu) : PromptBindings.Xbox(cell);
+            _guideItems.Add(key, items);
+        }
+
+        return items;
+    }
+
     /// <summary>
     /// The glyph text drawer of the key caps and the Latin words of the prompts: always the English glyph pages (the sans face of the English UI), whatever the
     /// UI language is, so that Enter, Esc and PgUp look the same everywhere. It is the painter's own, so a cap does not depend on a screen's context.
@@ -140,8 +156,9 @@ public sealed class UiPainter
         uint color = Pack(a);
         float sx = dst.W / src.W;
         float sy = dst.H / src.H;
-        foreach (SheetTile t in g.Tiles)
+        for (int i = 0; i < g.Tiles.Count; i++)
         {
+            SheetTile t = g.Tiles[i];
             float ix0 = MathF.Max(src.X, t.X);
             float iy0 = MathF.Max(src.Y, t.Y);
             float ix1 = MathF.Min(src.Right, t.X + t.W);
@@ -282,6 +299,14 @@ public sealed class UiPainter
         float y0 = MathF.Round(dst.Y);
         float w = MathF.Max(1f, MathF.Round(dst.Right) - x0);
         float h = MathF.Max(1f, MathF.Round(dst.Bottom) - y0);
+        // A scrolled-out keycap would otherwise emit dozens of one-row draws.
+        // Use the rounded bounds, before splitting the two antialiased corners.
+        if (_clips.Count != 0 && _clips[^1] is var clip
+            && (x0 + w <= clip.X || y0 + h <= clip.Y || x0 >= clip.X + clip.Width || y0 >= clip.Y + clip.Height))
+        {
+            return;
+        }
+
         int rad = (int)MathF.Min(MathF.Round(radius), MathF.Floor(MathF.Min(w, h) / 2f));
         uint bgr = ((uint)Math.Round(Math.Clamp(b, 0f, 1f) * 255f) << 16) | ((uint)Math.Round(Math.Clamp(g, 0f, 1f) * 255f) << 8) | (uint)Math.Round(Math.Clamp(r, 0f, 1f) * 255f);
         void Span(float x, float y, float sw, float sh, float coverage)

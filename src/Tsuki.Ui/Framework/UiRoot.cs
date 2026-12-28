@@ -24,9 +24,13 @@ public enum UiMode
 public sealed class UiRoot
 {
     private readonly List<UiScreen> _stack = [];
+    // Step and Clear must visit the screens present at entry even if a
+    // callback pushes or clears others. A snapshot is valid until a mutation.
+    private UiScreen[]? _screens;
     private readonly UiPainter _painter;
     private PointerState _previousPointer;
     private UiBanner? _banner;
+    private long _bannerVersion;
     private int _blurFrames;
 
     /// <summary>Creates a root over a game data source and the game services.</summary>
@@ -101,6 +105,9 @@ public sealed class UiRoot
     /// </summary>
     public float BlurAlpha => Math.Min(1f, _blurFrames / (float)UiMenuBlur.FadeFrames);
 
+    /// <summary>Exclusive end of the frozen scene and its blur, before any menu widgets.</summary>
+    public int FrozenBackdropEnd { get; private set; }
+
     /// <summary>The first screen of the given type in the stack, or null.</summary>
     public T? Find<T>()
         where T : UiScreen => _stack.OfType<T>().FirstOrDefault();
@@ -112,6 +119,7 @@ public sealed class UiRoot
         ArgumentNullException.ThrowIfNull(screen);
         screen.Root = this;
         _stack.Add(screen);
+        _screens = null;
         screen.OnOpened();
         return screen;
     }
@@ -131,12 +139,18 @@ public sealed class UiRoot
     /// <summary>Opens the backlog (the backlog button); false when a screen is open or the history has no page to show.</summary>
     public bool OpenBacklog()
     {
-        if (Active || Context.Services.Backlog.Count == 0)
+        if (Active)
         {
             return false;
         }
 
-        Push(new Screens.BacklogScreen());
+        IReadOnlyList<BacklogPage> pages = Context.Services.Backlog;
+        if (pages.Count == 0)
+        {
+            return false;
+        }
+
+        Push(new Screens.BacklogScreen(pages));
         return true;
     }
 
@@ -177,8 +191,10 @@ public sealed class UiRoot
     /// </summary>
     public void Clear()
     {
-        UiScreen[] screens = [.. _stack];
+        _bannerVersion++;
+        UiScreen[] screens = _screens ?? [.. _stack];
         _stack.Clear();
+        _screens = null;
         for (int i = screens.Length - 1; i >= 0; i--)
         {
             screens[i].OnClosed();
@@ -186,7 +202,25 @@ public sealed class UiRoot
     }
 
     /// <summary>Shows the mode banner (Skip, quick save, auto save, auto).</summary>
-    public void ShowBanner(BannerKind kind) => _banner = new UiBanner(kind);
+    public void ShowBanner(BannerKind kind)
+    {
+        _bannerVersion++;
+        _banner = new UiBanner(kind);
+    }
+
+    /// <summary>Share the same completion rule between F5 and the mode panel.</summary>
+    public void RequestQuickSave()
+    {
+        long version = _bannerVersion;
+        Context.Services.RequestQuickSave(() =>
+        {
+            // A load, a return to the title or a newer banner takes precedence.
+            if (_bannerVersion == version && Mode != UiMode.Title)
+            {
+                ShowBanner(BannerKind.QuickSave);
+            }
+        });
+    }
 
     /// <summary>A button while the banner holds sends it away (knife <c>skip_banner</c>).</summary>
     public void DismissBanner() => _banner?.SendAway();
@@ -241,7 +275,7 @@ public sealed class UiRoot
         // ends the line of the catch-up's notices: the player is on the way (v0.1.9, D7). The title gets the key first; a key or a click it has no use for, a pointer
         // that only moves and the wheel leave the line as it is
         Screens.TitleScreen? title = _stack.Count > 0 && _stack[^1] is Screens.TitleScreen { MenuShown: true } t ? t : null;
-        UiScreen[] screens = [.. _stack];
+        UiScreen[] screens = _screens ??= [.. _stack];
         foreach (UiScreen s in screens)
         {
             s.StepFade();
@@ -281,6 +315,7 @@ public sealed class UiRoot
             {
                 UiScreen s = _stack[i];
                 _stack.RemoveAt(i);
+                _screens = null;
                 s.OnClosed();
             }
         }
@@ -370,9 +405,15 @@ public sealed class UiRoot
     public void Draw(DisplayList list)
     {
         // the frozen scene behind the system menu and the backlog is blurred before anything of the menu is drawn over it (package K16)
+        FrozenBackdropEnd = 0;
         if (BlurScene)
         {
+            int start = list.Count;
             UiMenuBlur.Append(list, BlurAlpha);
+            if (start > 0 && BlurAlpha > 0f)
+            {
+                FrozenBackdropEnd = list.Count;
+            }
         }
 
         _painter.Begin(list);

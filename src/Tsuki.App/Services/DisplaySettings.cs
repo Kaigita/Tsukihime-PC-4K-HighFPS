@@ -41,6 +41,8 @@ public sealed class DisplaySettings : IUiDisplaySettings
     private readonly bool _macOS;
     private (int Width, int Height) _windowed;
     private (int Width, int Height) _reference;
+    private (int Width, int Height) _choiceArea;
+    private IReadOnlyList<(int Width, int Height)>? _choices;
 
     /// <summary>Creates the settings over a placed window.</summary>
     /// <param name="window">The window.</param>
@@ -84,14 +86,20 @@ public sealed class DisplaySettings : IUiDisplaySettings
                 return;
             }
 
-            if (!_window.SetFullscreen(value))
-            {
-                _log?.Invoke($"window mode: SDL refused {(value ? "fullscreen" : "windowed")}");
-                return;
-            }
-
-            Remember(value);
+            _ = ChangeFullscreen(value);
         }
+    }
+
+    private bool ChangeFullscreen(bool value)
+    {
+        if (!_window.SetFullscreen(value))
+        {
+            _log?.Invoke($"window mode: SDL refused {(value ? "fullscreen" : "windowed")}");
+            return false;
+        }
+
+        Remember(value);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -100,9 +108,9 @@ public sealed class DisplaySettings : IUiDisplaySettings
         get => _windowed;
         set
         {
-            if (_window.Fullscreen)
+            if (_window.Fullscreen && !ChangeFullscreen(false))
             {
-                Fullscreen = false;
+                return;
             }
 
             _windowed = _window.Resize(value.Width, value.Height);
@@ -117,7 +125,13 @@ public sealed class DisplaySettings : IUiDisplaySettings
         get
         {
             (int w, int h) = _window.WorkArea;
-            return WindowFit.PresetsFor(w, h);
+            if (_choices is null || _choiceArea != (w, h))
+            {
+                _choices = WindowFit.PresetsFor(w, h);
+                _choiceArea = (w, h);
+            }
+
+            return _choices;
         }
     }
 

@@ -26,9 +26,10 @@
         <StackPanel>
           <local:TrackedText Text="WHAT THIS IS" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,14"/>
-          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3"
+          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3" Visibility="{Binding MaintenanceVisibility}"
                      Text="TSUKIHIME PC Port is a clean reimplementation of the game's engine. Every time it starts it reads the game files of your own copy, the extracted CUSA47999 folder, and plays them with sound, movies, menus and saves. Nothing from the game is included in the port, and nothing in your game folder is ever changed."/>
-          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3" Margin="0,10,0,0"
+          <TextBlock Text="TSUKIHIME PC Port · Unofficial fan project" Style="{StaticResource RowTitle}" Visibility="{Binding LocalVisibility}"/>
+          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3" Margin="0,10,0,0" Visibility="{Binding MaintenanceVisibility}"
                      Text="Tsukihime PC port is an unofficial fan project. It is not affiliated with, endorsed by or supported by TYPE-MOON, Aniplex, HuneX or Sony. TSUKIHIME and all of its art, music, text and characters belong to their rights holders. This program contains no game data: it only plays the files of a copy of TSUKIHIME -A piece of blue glass moon- (PS4) that you own. You must supply those files yourself; this project does not provide the files or link to any source of them, and it will not accept contributions that do."/>
         </StackPanel>
       </Border>
@@ -71,7 +72,7 @@
         <StackPanel>
           <local:TrackedText Text="SETUP GUIDE" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,14"/>
-          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3"
+          <TextBlock Style="{StaticResource Muted}" FontSize="13" LineHeight="20" Foreground="#B9C3E3" Visibility="{Binding MaintenanceVisibility}"
                      Text="SETUP_GUIDE.txt next to the programs is the player's guide: what you need, how your own game files must be laid out (the game folder, the update folder beside it), the first start, every key, the text-hooker options for Japanese learners, and what each message of the launcher and the game means."/>
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <Button Content="Open the setup guide" Style="{StaticResource GhostButton}" Command="{Binding OpenGuideCommand}"/>
@@ -107,7 +108,7 @@
         <StackPanel>
           <local:TrackedText Text="IF SOMETHING GOES WRONG" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,14"/>
-          <TextBlock Style="{StaticResource Muted}" Foreground="#B9C3E3" FontSize="13" LineHeight="20"
+          <TextBlock Style="{StaticResource Muted}" Foreground="#B9C3E3" FontSize="13" LineHeight="20" Visibility="{Binding MaintenanceVisibility}"
                      Text="The game writes last_run.log next to your saves each time it runs, and crash.log when it fails. The ready check on the Play page says what is missing."/>
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <Button Content="Open the log" Style="{StaticResource GhostButton}" Command="{Binding OpenLogCommand}" Margin="0,0,8,0"/>

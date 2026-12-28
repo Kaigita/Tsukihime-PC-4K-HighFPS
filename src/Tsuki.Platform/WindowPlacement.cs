@@ -115,7 +115,17 @@ public static unsafe class WindowPlacement
     }
 
     /// <summary>Resizes a window that is not fullscreen to <paramref name="width"/> x <paramref name="height"/> (clamped) and centres it on the display it is on.</summary>
-    public static Placement Resize(GameWindow window, int width, int height) => Place(window, null, null, width, height);
+    public static Placement Resize(GameWindow window, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        // An explicit size choice supersedes a maximized window restored by an earlier fullscreen toggle.
+        if (OperatingSystem.IsWindows() && window.IsMaximized && SDL_RestoreWindow(window.Handle))
+        {
+            window.Sync();
+        }
+
+        return Place(window, null, null, width, height);
+    }
 
     private static DisplayInfo CurrentDisplay(SDL_Window* handle)
     {

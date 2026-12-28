@@ -204,6 +204,96 @@ public sealed class StoryPromptAppTests
         Assert.True(thumb.Rgba.Span[0] > 150, $"the thumbnail is the page that was read, not black (red {thumb.Rgba.Span[0]})");
     }
 
+    [Fact]
+    public void SavingAfterClosingTheMenuUsesTheCurrentStoryFrame()
+    {
+        var rig = new AppRig();
+        rig.Begin();
+        var ui = new UiRoot(UiTestKit.Data(), rig.Services);
+        var runtime = new AppRuntime(rig.Services, ui, null, null);
+        byte shade = 32;
+        runtime.Grab = () => (ThumbnailCodec.Width, ThumbnailCodec.Height, Solid(shade));
+        var rt = new Rt(rig, runtime, ui);
+        Step(rt, new InputFrame { ShellPressed = ShellActions.SystemMenu });
+        Assert.IsType<SystemMenuScreen>(ui.Top);
+        shade = 220;
+        Assert.True(rig.Services.Save(2));
+        Assert.True(Assert.IsType<UiThumbnail>(rig.Services.Thumbnail(2)).Rgba.Span[0] < 64);
+        ui.Clear();
+        Step(rt, new InputFrame { ShellPressed = ShellActions.QuickSave });
+        Assert.True(rig.Services.HasQuickSave);
+        Assert.True(Assert.IsType<UiThumbnail>(rig.Services.Thumbnail(139)).Rgba.Span[0] > 180);
+    }
+
+    [Fact]
+    public void AQuitQuestionOverTheMenuKeepsTheOriginalCleanFrame()
+    {
+        var rig = new AppRig();
+        rig.Begin();
+        var ui = new UiRoot(UiTestKit.Data(), rig.Services);
+        var runtime = new AppRuntime(rig.Services, ui, null, null);
+        byte shade = 40;
+        runtime.Grab = () => (ThumbnailCodec.Width, ThumbnailCodec.Height, Solid(shade));
+        var rt = new Rt(rig, runtime, ui);
+        Step(rt, new InputFrame { ShellPressed = ShellActions.SystemMenu });
+        Assert.IsType<SystemMenuScreen>(ui.Top);
+        shade = 230;
+        Assert.False(runtime.RequestClose());
+        Assert.IsType<ConfirmDialog>(ui.Top);
+        Assert.True(rig.Services.Save(2));
+        Assert.True(Assert.IsType<UiThumbnail>(rig.Services.Thumbnail(2)).Rgba.Span[0] < 64);
+    }
+
+    [Fact]
+    public void ReadingHistoryDoesNotCaptureASaveThumbnail()
+    {
+        var rig = new AppRig();
+        rig.Begin();
+        rig.RunTo("gamma line");
+        var ui = new UiRoot(UiTestKit.Data(), rig.Services);
+        var runtime = new AppRuntime(rig.Services, ui, null, null);
+        int captures = 0;
+        runtime.Grab = () => (ThumbnailCodec.Width, ThumbnailCodec.Height, Solid((byte)++captures));
+        var rt = new Rt(rig, runtime, ui);
+        Step(rt, new InputFrame { ShellPressed = ShellActions.Backlog });
+        Assert.IsType<BacklogScreen>(ui.Top);
+        Run(rt, 30);
+        Assert.Equal(0, captures);
+    }
+
+    [Theory]
+    [InlineData(ShellActions.SystemMenu)]
+    [InlineData(ShellActions.Backlog)]
+    public void TheLastMenuFrameNeverBecomesTheNextChapterThumbnail(ShellActions open)
+    {
+        var rig = new AppRig();
+        rig.Begin();
+        rig.RunTo("gamma line");
+        var ui = new UiRoot(UiTestKit.Data(), rig.Services);
+        var runtime = new AppRuntime(rig.Services, ui, null, null);
+        var rt = new Rt(rig, runtime, ui);
+        int grabs = 0;
+        runtime.Grab = () => (ThumbnailCodec.Width, ThumbnailCodec.Height, Solid((byte)++grabs));
+        Step(rt, new InputFrame { ShellPressed = open });
+        Assert.True(ui.Active);
+        Run(rt, 60);
+        int before = grabs;
+        Step(rt, new InputFrame { Pressed = PadButtons.Cancel });
+        for (int i = 0; i < 90 && ui.Active; i++)
+        {
+            Step(rt, new InputFrame());
+        }
+
+        Assert.False(ui.Active);
+        Assert.Equal(before, grabs); // the last completed GPU frame still shows the menu
+        runtime.PreviousFrameDrawn = false;
+        Run(rt, 2); // catch-up steps cannot sample the stale image either
+        Assert.Equal(before, grabs);
+        runtime.PreviousFrameDrawn = true;
+        Run(rt, 30);
+        Assert.Equal(before + 1, grabs);
+    }
+
     private static byte[] Solid(byte shade)
     {
         var rgba = new byte[ThumbnailCodec.Width * ThumbnailCodec.Height * 4];
