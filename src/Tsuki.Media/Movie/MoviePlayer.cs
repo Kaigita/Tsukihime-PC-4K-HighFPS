@@ -36,6 +36,7 @@ public sealed class MoviePlayer : IDisposable
     private double _lastAudioClock = double.NaN;
     private long _lastAudioChange;
     private bool _ended;
+    private double _endedAt;
     private VideoFrame? _current;
 
     /// <summary>
@@ -106,7 +107,9 @@ public sealed class MoviePlayer : IDisposable
     {
         if (_ended)
         {
-            return Report(Clock(timestamp), playing: false);
+            // A slow host can send several catch-up ticks before the script closes this slot.
+            // Reuse the final reading instead of advancing an already finished frame clock.
+            return Report(_endedAt, playing: false);
         }
 
         if (!_prerolled && !TryPreroll(timestamp))
@@ -150,6 +153,7 @@ public sealed class MoviePlayer : IDisposable
             bool last = Pipeline.Frames.EndOfStream && Pipeline.Frames.ReadyCount == 0;
             if (last && (_current is null || (_current.Index == Pipeline.LastVideoIndex && clock >= _current.Pts + _frameDuration - 1e-9)))
             {
+                _endedAt = clock;
                 _ended = true;
             }
         }

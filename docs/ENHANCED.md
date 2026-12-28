@@ -17,7 +17,7 @@
 | 1080p → 4K 增强 | 开 | 内部合成画布为 3840 × 2160。关闭后为 1920 × 1080。输出仍按窗口或桌面实际尺寸适配。 |
 | 高帧率 | 开，自动 | 自动跟随当前显示器刷新率，上限 240 FPS。可选 90、120、144、160、240，也可输入 61–240 的整数并按回车。关闭时上限为 60 FPS。 |
 
-两个选项可以独立开关。下一次启动游戏时生效，旧配置中明确关闭的选项仍会关闭。帧率上限位于高帧率选项内。刷新率无法识别时按 60 Hz 处理。实际帧率取决于显示器、驱动和硬件负载，游戏逻辑仍按 60 Hz 推进。原始影片和逐帧素材的时间轴保持不变。
+两个选项可以独立开关。下一次启动游戏时生效，旧配置中明确关闭的选项仍会关闭。帧率上限位于高帧率选项内。刷新率无法识别时按 60 Hz 处理。实际帧率取决于显示器、驱动和硬件负载，游戏逻辑仍按 60 Hz 推进。原始影片和逐帧素材的时间轴保持不变。非循环影片播完后，连续到达的逻辑帧会沿用最终播放时间，避免影片结束后计时继续增长。
 
 4K 合成不会修改屏幕分辨率或重绘原画。在 720p、1080p 和 1440p 屏幕上，超采样会额外占用显存和渲染时间。若分配大画布失败，程序会尝试在本次运行中回退到 1080p。原版点阵字库、注音、颜色、描边和文字特效沿用游戏的数据。缩放、字形边缘采样和抗锯齿由渲染器处理。没有新增 AI 超分、DLSS 或插帧选项。Windows 的「全屏」使用无边框桌面窗口。
 
@@ -38,7 +38,7 @@ The Windows launcher follows the Windows UI language on first use. Chinese local
 Both enhancements default to **on**. Explicit choices in existing profiles are respected. Changes apply on the next game launch.
 
 - **1080p → 4K** doubles the internal render dimensions. Final output fits the actual window or display. On lower-resolution displays this costs extra GPU time and memory. If allocating the larger targets fails, the renderer can retry at 1080p for that session. Turning this option off uses a 1920 × 1080 canvas. Original bitmap fonts, ruby, colors and scripted effects are retained. This build uses conventional GPU filtering and antialiasing.
-- **High frame rate** defaults to Auto, following the active display up to 240 FPS. Choose 90, 120, 144, 160 or 240, or type a whole number from 61 to 240 and press Enter. The display and available performance limit actual presentation. An unknown refresh rate falls back to 60 Hz. Turning this option off caps presentation at 60 FPS. Game logic runs at 60 Hz and movies retain their original timing.
+- **High frame rate** defaults to Auto, following the active display up to 240 FPS. Choose 90, 120, 144, 160 or 240, or type a whole number from 61 to 240 and press Enter. The display and available performance limit actual presentation. An unknown refresh rate falls back to 60 Hz. Turning this option off caps presentation at 60 FPS. Game logic runs at 60 Hz and movies retain their original timing. After a non-looping movie ends, extra ticks retain its last timestamp.
 
 Windows fullscreen uses a borderless desktop window. The launcher does not check for, download or install releases. A legacy `update_check` key has no effect on Windows. Local game patch detection is independent of program updates.
 

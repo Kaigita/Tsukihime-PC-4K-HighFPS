@@ -269,6 +269,28 @@ public sealed class MovieTests(ITestOutputHelper output)
     }
 
     [GameDataFact]
+    public void AFinishedMovieKeepsItsFinalTimestampWhenSeveralTicksArriveTogether()
+    {
+        using var player = new MoviePlayer(MovieSlotForTest, 38, MoviePath("TM_CI"), 1f, mixer: null);
+        long now = Stopwatch.GetTimestamp();
+        long timeout = now + 15 * Stopwatch.Frequency;
+        MovieClock last = default;
+        // Speed up the nominal ticks, allowing the decoding threads to make progress independently.
+        while (!last.Ended && Stopwatch.GetTimestamp() < timeout)
+        {
+            now += Stopwatch.Frequency / 60;
+            last = player.Tick(now);
+            Thread.Sleep(2);
+        }
+
+        Assert.True(last.Ended);
+        Assert.False(last.Playing);
+        Assert.True(last.PositionMicroseconds >= 5_900_000);
+        Assert.Equal(last, player.Tick(now + Stopwatch.Frequency / 60));
+        Assert.Equal(last, player.Tick(now + Stopwatch.Frequency * 2));
+    }
+
+    [GameDataFact]
     public void WhenTheAudioDeviceStallsMidMovieTheFrameClockTakesOver()
     {
         string path = MoviePath("TM_CI");
