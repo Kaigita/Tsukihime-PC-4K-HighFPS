@@ -42,6 +42,11 @@ public partial class Shell : UserControl
 
     private void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(LauncherModel.BannerVisibility) && Animate && PageHost.Content is PlayPage play)
+        {
+            play.Hero.Reveal();
+        }
+
         if (e.PropertyName is nameof(LauncherModel.Page) && _model is not null)
         {
             ShowPage(_model.Page, Animate);

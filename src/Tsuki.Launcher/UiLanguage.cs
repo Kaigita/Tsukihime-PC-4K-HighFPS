@@ -98,7 +98,11 @@ public sealed partial class LauncherModel
         }
 
         UiLanguage.Current.Apply(!Chinese);
-        RebuildDerived();
+        // A language switch during the first scan must not invent missing game files.
+        if (_readyRows.Count > 0)
+        {
+            RebuildDerived();
+        }
         RefreshLanguageLabels();
         if (!LauncherLocale.TrySave(DataDirectory, Chinese))
         {

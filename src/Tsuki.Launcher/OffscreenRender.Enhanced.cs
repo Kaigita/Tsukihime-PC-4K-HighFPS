@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using Tsuki.Launcher.Core;
 using Tsuki.Launcher.Views;
 
@@ -15,31 +16,45 @@ internal static partial class OffscreenRender
         string data = Directory.CreateDirectory(Path.Combine(parent.DataDirectory, "banner-" + Guid.NewGuid().ToString("N"))).FullName;
         string missing = Path.Combine(data, "absent");
         var paths = new LauncherPaths(data);
-        var model = new LauncherModel(paths, AppContext.BaseDirectory, game ?? missing, localEdition: true);
-        int changes = 0;
+        // Hold the scan and the art separately. Test the actual Play page at each milestone
+        // without depending on how fast a particular drive or display is.
+        using var scan = new ManualResetEventSlim();
+        using var decode = new ManualResetEventSlim();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new LauncherModel(paths, AppContext.BaseDirectory, game ?? missing, localEdition: true)
+        {
+            MonitorSource = () =>
+            {
+                scan.Wait(TimeSpan.FromSeconds(15));
+                return [];
+            },
+            BannerSource = path =>
+            {
+                decode.Wait(TimeSpan.FromSeconds(15));
+                return LauncherArt.LoadHero(path);
+            },
+        };
+        int changes = 0, reveals = 0;
         bool mixed = false;
         model.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(model.HeroArt) || args.PropertyName == nameof(model.HeroLogo))
+            if (args.PropertyName is nameof(LauncherModel.HeroArt) or nameof(LauncherModel.HeroLogo))
             {
                 changes++;
                 mixed |= (model.HeroArt is null) != (model.HeroLogo is null);
             }
+            if (args.PropertyName == nameof(LauncherModel.BannerVisibility))
+            {
+                reveals++;
+            }
+            if (model.CanPlay && model.CanStartLocal)
+            {
+                ready.TrySetResult();
+            }
         };
 
-        // Construct and measure the page during the scan just like the real window. The
-        // normal screenshot command waits for the entire refresh and cannot catch a flash.
-        Task first = model.PrepareWindowAsync(TimeSpan.FromSeconds(15));
+        Task startup = model.StartWindowAsync();
         var shell = new Shell { Animate = false, DataContext = model, Width = Width, Height = WindowHeight };
-        shell.Measure(new Size(Width, WindowHeight));
-        await first;
-        var art = model.HeroArt;
-        var logo = model.HeroLogo;
-        bool ready = art is { IsFrozen: true } && logo is { IsFrozen: true };
-        bool fallback = model.FallbackVisibility == Visibility.Visible && model.TitleTextVisibility == Visibility.Visible;
-        check("startup banner resolves both sources together before the first frame",
-            changes == 2 && !mixed && (game is null ? fallback && !ready : ready && !fallback));
-
         using var source = new HwndSource(new HwndSourceParameters("StartupBannerTest", Width, WindowHeight)
         {
             ParentWindow = MessageOnly,
@@ -47,41 +62,81 @@ internal static partial class OffscreenRender
         }) { RootVisual = shell };
         await LayoutAsync(shell, Width, WindowHeight);
         var hero = Find<HeroView>(shell, _ => true)!;
+        Size slot = hero.RenderSize;
+        bool Pending() => hero.Frame.Visibility == Visibility.Hidden && hero.FallbackMoon.Visibility == Visibility.Collapsed
+            && hero.FallbackTitle.Visibility == Visibility.Collapsed && hero.Art.Source is null && hero.Logo.Source is null;
+        check("startup banner reserves space over the shell background without art or fallback",
+            !startup.IsCompleted && slot.Width > 0 && slot.Height > 0 && Pending() && reveals == 0 && !model.ReadyAllGood);
+        model.SwitchLanguage();
+        await LayoutAsync(shell, Width, WindowHeight);
+        check("switching language during the initial scan keeps the banner and status pending",
+            Pending() && model.ReadyRows.Count == 0 && model.ReadySummary.Length == 0 && !shell.PlayButton.IsEnabled);
+        model.SwitchLanguage();
+        scan.Set();
+        if (game is not null)
+        {
+            await Task.WhenAny(ready.Task, startup).WaitAsync(TimeSpan.FromSeconds(20));
+            await LayoutAsync(shell, Width, WindowHeight);
+            check("startup banner cannot block Play or graphics controls while decoding",
+                !startup.IsCompleted && ready.Task.IsCompleted && shell.PlayButton.IsEnabled && model.CanEditGraphics && Pending());
+        }
+        decode.Set();
+        await startup;
+        await LayoutAsync(shell, Width, WindowHeight);
+        var art = model.HeroArt;
+        var logo = model.HeroLogo;
         bool Matches() => ReferenceEquals(hero.Art.Source, art) && ReferenceEquals(hero.Logo.Source, logo)
+            && hero.Frame.Visibility == Visibility.Visible && hero.Frame.Opacity == 1 && hero.RenderSize == slot
             && hero.FallbackMoon.Visibility == (game is null ? Visibility.Visible : Visibility.Collapsed)
             && hero.FallbackTitle.Visibility == hero.FallbackMoon.Visibility
             && hero.Logo.Visibility == (game is null ? Visibility.Collapsed : Visibility.Visible);
+        check("startup banner publishes one complete result with stable layout",
+            changes == 2 && !mixed && reveals == 1 && Matches());
         check(game is null ? "startup banner keeps the fallback for a missing folder"
-            : "startup banner first layout has the real moon and logo without the fallback",
-            Matches() && (game is null || (hero.Art.ActualWidth > 0 && hero.Logo.ActualWidth > 0)));
-        await model.StartupRefresh;
+            : "startup banner shows the real moon and logo without the fallback",
+            game is null ? art is null && logo is null && Matches()
+                : art is { IsFrozen: true } && logo is { IsFrozen: true } && hero.Art.ActualWidth > 0 && hero.Logo.ActualWidth > 0 && Matches());
+        model.Page = LauncherPage.Display;
         await LayoutAsync(shell, Width, WindowHeight);
-        check("startup banner stays unchanged through the rest of the scan", changes == 2 && Matches());
-        if (game is not null)
+        model.Page = LauncherPage.Play;
+        await LayoutAsync(shell, Width, WindowHeight);
+        check("startup banner is retained on page return", reveals == 1 && Matches() && ReferenceEquals(hero, Find<HeroView>(shell, _ => true)));
+        if (game is null)
         {
-            await model.RefreshAsync();
-            await LayoutAsync(shell, Width, WindowHeight);
-            check("startup banner keeps the same bitmaps on a repeat scan", changes == 2 && Matches());
+            return;
         }
 
-        // Simulate a deadline expiring before the disk returns. No screen or timer sleeps.
+        await model.RefreshAsync();
+        await LayoutAsync(shell, Width, WindowHeight);
+        check("startup banner keeps the same bitmaps without another reveal on recheck", changes == 2 && reveals == 1 && Matches());
+
+        // The second scan wins, even if the old request finishes with valid art later.
         using var release = new ManualResetEventSlim();
-        var slow = new LauncherModel(paths, AppContext.BaseDirectory, game ?? missing, localEdition: true)
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var replaced = new LauncherModel(paths, AppContext.BaseDirectory, game, localEdition: true)
         {
-            MonitorSource = () =>
+            BannerSource = _ =>
             {
-                release.Wait(TimeSpan.FromSeconds(5));
-                return [];
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    entered.TrySetResult();
+                    release.Wait(TimeSpan.FromSeconds(15));
+                    return ((BitmapSource?)art, (BitmapSource?)logo);
+                }
+
+                throw new InvalidDataException("simulated title sheet error");
             },
         };
-        Task immediate = slow.PrepareWindowAsync(TimeSpan.Zero);
-        bool pending = immediate.IsCompleted && slow.FallbackVisibility == Visibility.Collapsed && slow.TitleTextVisibility == Visibility.Collapsed;
+        Task earlier = replaced.StartWindowAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await replaced.RefreshAsync();
+        bool Fallback() => replaced.CanPlay && replaced.BannerVisibility == Visibility.Visible && replaced.HeroArt is null
+            && replaced.HeroLogo is null && replaced.FallbackVisibility == Visibility.Visible && replaced.TitleTextVisibility == Visibility.Visible;
+        check("startup banner failure keeps the validated game playable", calls == 2 && Fallback());
         release.Set();
-        await slow.StartupRefresh;
-        check("startup banner deadline lets the shell open without a temporary moon or title", pending);
-        check("startup banner resolves after a late response",
-            game is null ? slow.FallbackVisibility == Visibility.Visible && slow.TitleTextVisibility == Visibility.Visible
-                : slow.HeroArt is not null && slow.HeroLogo is not null && slow.FallbackVisibility == Visibility.Collapsed);
+        await earlier;
+        check("startup banner ignores superseded artwork", Fallback());
     }
 
     // Exercise the shipped WPF bindings and handlers, not a second implementation of the controls.

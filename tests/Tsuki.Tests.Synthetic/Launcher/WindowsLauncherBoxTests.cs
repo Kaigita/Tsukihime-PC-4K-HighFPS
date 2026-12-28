@@ -32,18 +32,20 @@ public sealed partial class WindowsLauncherBoxTests
     }
 
     [Fact]
-    public void TheWindowsLauncherWaitsForTheFirstBannerBeforeShowingTheWindow()
+    public void TheWindowsLauncherStartsTheScanAndShowsTheWindowWithoutWaitingForArt()
     {
         string code = File.ReadAllText(AppFile);
         string startup = Body(code, "protected override void OnStartup(");
-        int scan = startup.IndexOf("model.PrepareWindowAsync(", StringComparison.Ordinal);
+        int scan = startup.IndexOf("_ = model.StartWindowAsync();", StringComparison.Ordinal);
         int construct = startup.IndexOf("new MainWindow(model)", StringComparison.Ordinal);
-        int present = startup.IndexOf("ShowWhenReady(window, firstFrame);", StringComparison.Ordinal);
+        int present = startup.IndexOf("window.Show();", StringComparison.Ordinal);
         Assert.True(scan >= 0 && scan < construct && construct < present);
-        Assert.DoesNotContain("window.Show();", startup, StringComparison.Ordinal);
-        string show = Body(code, "private async void ShowWhenReady(");
-        int ready = show.IndexOf("await firstFrame;", StringComparison.Ordinal);
-        Assert.True(ready >= 0 && show.IndexOf("window.Show();", StringComparison.Ordinal) > ready);
+        string beforeShow = startup[scan..present];
+        Assert.DoesNotContain("await ", beforeShow, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Wait(", beforeShow, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Result", beforeShow, StringComparison.Ordinal);
+        Assert.DoesNotContain("Task.Delay(", beforeShow, StringComparison.Ordinal);
+        Assert.DoesNotContain("ShowWhenReady(", code, StringComparison.Ordinal);
     }
 
     [Fact]

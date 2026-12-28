@@ -12,7 +12,8 @@
       <Setter Property="Margin" Value="0,0,8,0"/>
     </Style>
   </UserControl.Resources>
-  <Border x:Name="Frame" CornerRadius="10" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Background="{StaticResource NightBrush}">
+  <!-- Hidden keeps the full layout slot and lets the shell's own gradient and glow show through. -->
+  <Border x:Name="Frame" Visibility="{Binding BannerVisibility}" CornerRadius="10" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Background="{StaticResource NightBrush}">
     <Grid>
       <!-- the drawn moon: used only if the game has no readable title art -->
       <Viewbox x:Name="FallbackMoon" Stretch="UniformToFill" Visibility="{Binding FallbackVisibility}">
@@ -69,7 +70,7 @@
       </Viewbox>
 
       <!-- the game's own title art, read from the user's files at run time -->
-      <Image x:Name="Art" Source="{Binding HeroArt}" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image x:Name="Art" Source="{Binding HeroArt, NotifyOnTargetUpdated=True}" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
 
       <!-- darkening, left to right, so that the text reads on any picture -->
       <Rectangle>

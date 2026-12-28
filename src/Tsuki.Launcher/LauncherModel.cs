@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Tsuki.App.Services;
 using Tsuki.Engine.Contracts;
 using Tsuki.Launcher.Core;
@@ -106,7 +107,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     private ImageSource? _heroArt;
     private ImageSource? _heroLogo;
     private string? _heroArtFolder;
-    private TaskCompletionSource? _openingBanner;
+    private bool _openingBanner;
     private string? _gameIconPath;
     private readonly ControllerList _controllers;
     private bool _portableBusy;
@@ -265,13 +266,16 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     /// <summary>The ready-check rows.</summary>
     public IReadOnlyList<ReadyRow> ReadyRows => _readyRows;
 
-    /// <summary>"All set" or "2 things need attention".</summary>
-    public string ReadySummary => Chinese
-        ? ReadyAllGood ? "已就绪" : $"{_readyRows.Count(r => r.State == CheckState.Warning)} 项待处理"
-        : LauncherTexts.ReadySummary(_readyRows);
+    /// <summary>Leave the summary blank until the first check has results.</summary>
+    public string ReadySummary => _readyRows.Count == 0 ? string.Empty
+        : !Chinese ? LauncherTexts.ReadySummary(_readyRows)
+        : ReadyAllGood ? "已就绪" : $"{_readyRows.Count(r => r.State == CheckState.Warning)} 项待处理";
 
     /// <summary>True when every ready-check row is fine.</summary>
-    public bool ReadyAllGood => _readyRows.All(r => r.State == CheckState.Ok);
+    public bool ReadyAllGood => _readyRows.Count != 0 && _readyRows.All(r => r.State == CheckState.Ok);
+
+    /// <summary>Reserve the banner's layout but show the actual shell background until the first result.</summary>
+    public Visibility BannerVisibility => _openingBanner ? Visibility.Hidden : Visibility.Visible;
 
     /// <summary>The title art of the game on the banner; null until it is read (or without a game folder).</summary>
     public ImageSource? HeroArt => _heroArt;
@@ -283,10 +287,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public Visibility LogoVisibility => _heroLogo is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>Visible while the serif title is the banner title (no logo could be read).</summary>
-    public Visibility TitleTextVisibility => _openingBanner is null && _heroLogo is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility TitleTextVisibility => !_openingBanner && _heroLogo is null ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Visible while the drawn moon is the banner.</summary>
-    public Visibility FallbackVisibility => _openingBanner is null && _heroArt is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility FallbackVisibility => !_openingBanner && _heroArt is null ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>The few keys of the Help page.</summary>
     public IReadOnlyList<KeyRow> EssentialKeys => KeyTable.Essentials;
@@ -337,8 +341,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.8"
-        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.8" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.9"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.9" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -633,20 +637,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
     // -- refresh ------------------------------------------------------------------------------------------------------
 
-    internal Task StartupRefresh { get; private set; } = Task.CompletedTask;
+    internal Func<string, (BitmapSource? Background, BitmapSource? Logo)> BannerSource { get; init; } = LauncherArt.LoadHero;
 
-    // Start before constructing the WPF views. Wait only for the banner, never the icon
-    // cache or controller names. A stalled drive must not keep the window hidden.
-    internal Task PrepareWindowAsync(TimeSpan limit)
+    // Called once before constructing the views. Show the shell immediately, even on a slow drive.
+    internal async Task StartWindowAsync()
     {
-        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _openingBanner = ready;
-        StartupRefresh = RefreshOnStartupAsync();
-        return Task.WhenAny(ready.Task, Task.Delay(limit));
-    }
-
-    private async Task RefreshOnStartupAsync()
-    {
+        _openingBanner = true;
         Task refresh = RefreshAsync();
         int request = _refreshRequest;
         try
@@ -656,7 +652,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         catch (Exception error)
         {
             // The initial scan has no caller to retry it yet. Leave the folder controls usable.
-            if (request == _refreshRequest && _openingBanner is not null)
+            if (request == _refreshRequest && _openingBanner)
             {
                 SetBanner(null, null, null);
             }
@@ -671,21 +667,28 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     private async Task RefreshFolderAsync(GameFolderInfo? inspected)
     {
         int request = ++_refreshRequest;
-        ReadProfile();
-        string? remembered = _gameFolderOverride ?? _paths.ReadGameDirectory() ?? Environment.GetEnvironmentVariable("TSUKI_GAME_DIR")
-            ?? (LocalEdition && Directory.Exists(Path.Combine(_launcherDirectory, "Game")) ? "Game" : null);
+        bool opening = _openingBanner;
+        // The constructor has just read the profile, including the save summary and write probe.
+        if (!opening || request != 1)
+        {
+            ReadProfile();
+        }
+
+        string? selected = _gameFolderOverride;
         string appDir = _launcherDirectory;
 
-        bool opening = _openingBanner is not null;
         // v0.1.9 (FIXES D12 P-1): the controller list is read beside the refresh, as a task of its own from here on. It never decides when the game folder is
         // shown, and nothing it does (a device that is slow to name itself or never does, an exception) can cost more than the names on the Controls page
         Task controllers = _controllers.ReadAsync();
-        var (folder, graphics, monitors, shad, initialArt) = await Task.Run(() =>
+        var (remembered, folder, graphics, monitors, shad, banner) = await Task.Run(() =>
         {
+            string? remembered = selected ?? _paths.ReadGameDirectory() ?? Environment.GetEnvironmentVariable("TSUKI_GAME_DIR")
+                ?? (LocalEdition && Directory.Exists(Path.Combine(appDir, "Game")) ? "Game" : null);
             GameFolderInfo info = inspected ?? GameFolderCheck.Inspect(remembered);
-            // Reuse the checked folder, including any patch. Only frozen bitmaps cross threads.
-            var art = opening && info is { IsReady: true, Path: { } path } ? LauncherArt.LoadHero(path) : default;
-            return (info, SystemInfo.VideoAdapters(), MonitorSource(),
+            // Start decoding as soon as validation succeeds. Return the task, not its result:
+            // the display controls and Play button must not wait for the title sheets.
+            var art = opening && info is { IsReady: true, Path: { } path } ? Task.Run(() => ReadBanner(path)) : null;
+            return (remembered, info, SystemInfo.VideoAdapters(), MonitorSource(),
                 SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), art);
         });
         if (request != _refreshRequest)
@@ -698,7 +701,6 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         {
             _monitors = monitors;
         }
-        RefreshGraphics();
         _shadImage = shad;
         _appExe = GameLauncher.FindApp(appDir);
         _missingFfmpeg = _appExe is null ? [] : GameLauncher.MissingFfmpegDlls(Path.GetDirectoryName(_appExe)!);
@@ -708,6 +710,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
 
         _folder = folder;
+        RefreshGraphics();
         RebuildDerived();
         Folder = folder;
         if (_rejectedFolder is null && _gameFolderOverride is null)
@@ -715,19 +718,22 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             FolderMessage = string.Empty;
         }
 
-        if (opening)
-        {
-            SetBanner(folder.IsReady ? folder.Path : null, initialArt.Background, initialArt.Logo);
-        }
-
+        // The backup list, achievements and icon can also finish independently of the artwork.
+        Task reveal = opening ? RevealBannerAsync(request, folder, banner) : Task.CompletedTask;
         ReloadBackups();
         await LoadAchievementsAsync();
+        if (request != _refreshRequest)
+        {
+            return;
+        }
+
         if (!opening)
         {
             await LoadHeroAsync();
         }
 
         await LoadGameIconAsync();
+        await reveal;
 
         // on a normal PC the names are there long before; a list that takes longer than the short wait is shown when it comes
         await _controllers.WaitBrieflyAsync(controllers);
@@ -772,6 +778,34 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
     }
 
+    private async Task RevealBannerAsync(int request, GameFolderInfo folder,
+        Task<(BitmapSource? Background, BitmapSource? Logo)>? banner)
+    {
+        var images = banner is null ? default : await banner;
+        // A warm disk can beat the first WPF layout. Give rendering and input priority
+        // over attaching the two large bitmaps. No timer or minimum display interval.
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        if (request == _refreshRequest && _openingBanner)
+        {
+            SetBanner(folder.IsReady ? folder.Path : null, images.Background, images.Logo);
+        }
+    }
+
+    // An optional picture can fail even after a successful folder check. Observe failures
+    // on the worker itself, including work superseded by a different folder selection.
+    private (BitmapSource? Background, BitmapSource? Logo) ReadBanner(string folder)
+    {
+        try
+        {
+            return BannerSource(folder);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _log.Write($"title art: {error}");
+            return default;
+        }
+    }
+
     /// <summary>Reads the banner art of a ready game folder (once per folder) on a worker thread.</summary>
     public async Task LoadHeroAsync()
     {
@@ -787,8 +821,9 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
 
         string folder = _folder.Path;
-        (BitmapSource? art, BitmapSource? logo) = await Task.Run(() => LauncherArt.LoadHero(folder));
-        if (_folder.Path != folder || !_folder.IsReady)
+        int request = _refreshRequest;
+        (BitmapSource? art, BitmapSource? logo) = await Task.Run(() => ReadBanner(folder));
+        if (request != _refreshRequest || _folder.Path != folder || !_folder.IsReady)
         {
             return;
         }
@@ -796,11 +831,11 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         SetBanner(folder, art, logo);
     }
 
-    // Publish both sources and the fallback choice together, before the first visible layout.
+    // Reveal once, after both sources and their fallback choices have been published.
     private void SetBanner(string? folder, BitmapSource? art, BitmapSource? logo)
     {
-        var opening = _openingBanner;
-        _openingBanner = null;
+        bool opening = _openingBanner;
+        _openingBanner = false;
         _heroArtFolder = folder;
         _heroArt = art;
         _heroLogo = logo;
@@ -809,7 +844,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         Raise(nameof(LogoVisibility));
         Raise(nameof(TitleTextVisibility));
         Raise(nameof(FallbackVisibility));
-        opening?.TrySetResult();
+        if (opening)
+        {
+            Raise(nameof(BannerVisibility));
+        }
     }
 
     private void RebuildDerived()
@@ -873,7 +911,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     // good profile once the binding finishes, including when the file is locked.
     private void RestoreSetting(string property) =>
         _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Raise(property),
-            System.Windows.Threading.DispatcherPriority.DataBind);
+            DispatcherPriority.DataBind);
 
     private bool TryUpdateSettings(Func<AppSettingsData, AppSettingsData> change)
     {

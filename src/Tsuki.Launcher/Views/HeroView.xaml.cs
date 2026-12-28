@@ -1,7 +1,7 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
 namespace Tsuki.Launcher.Views;
@@ -24,7 +24,21 @@ public partial class HeroView : UserControl
             Frame.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 10, 10);
             PlaceArt();
         };
-        DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image)).AddValueChanged(Art, (_, _) => PlaceArt());
+        Art.TargetUpdated += (_, _) => PlaceArt();
+    }
+
+    // A single compositor animation fades the entire composition, including the gradients
+    // and logo shadow. Leave no overlay, animation loop or per-frame handler behind.
+    internal void Reveal()
+    {
+        if (IsVisible && SystemParameters.ClientAreaAnimation)
+        {
+            Frame.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250))
+            {
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                FillBehavior = FillBehavior.Stop,
+            });
+        }
     }
 
     private void PlaceArt()
