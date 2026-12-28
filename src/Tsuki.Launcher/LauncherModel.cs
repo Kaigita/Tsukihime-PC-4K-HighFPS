@@ -106,6 +106,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     private ImageSource? _heroArt;
     private ImageSource? _heroLogo;
     private string? _heroArtFolder;
+    private TaskCompletionSource? _openingBanner;
     private string? _gameIconPath;
     private readonly ControllerList _controllers;
     private bool _portableBusy;
@@ -273,16 +274,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public bool ReadyAllGood => _readyRows.All(r => r.State == CheckState.Ok);
 
     /// <summary>The title art of the game on the banner; null until it is read (or without a game folder).</summary>
-    public ImageSource? HeroArt
-    {
-        get => _heroArt;
-        private set
-        {
-            _heroArt = value;
-            Raise(nameof(HeroArt));
-            Raise(nameof(FallbackVisibility));
-        }
-    }
+    public ImageSource? HeroArt => _heroArt;
 
     /// <summary>The game's own logo (with alpha) over the banner picture; null without art.</summary>
     public ImageSource? HeroLogo => _heroLogo;
@@ -291,10 +283,10 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public Visibility LogoVisibility => _heroLogo is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>Visible while the serif title is the banner title (no logo could be read).</summary>
-    public Visibility TitleTextVisibility => _heroLogo is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility TitleTextVisibility => _openingBanner is null && _heroLogo is null ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Visible while the drawn moon is the banner.</summary>
-    public Visibility FallbackVisibility => _heroArt is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility FallbackVisibility => _openingBanner is null && _heroArt is null ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>The few keys of the Help page.</summary>
     public IReadOnlyList<KeyRow> EssentialKeys => KeyTable.Essentials;
@@ -345,8 +337,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.7"
-        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.7" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.8"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.8" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -641,6 +633,38 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
     // -- refresh ------------------------------------------------------------------------------------------------------
 
+    internal Task StartupRefresh { get; private set; } = Task.CompletedTask;
+
+    // Start before constructing the WPF views. Wait only for the banner, never the icon
+    // cache or controller names. A stalled drive must not keep the window hidden.
+    internal Task PrepareWindowAsync(TimeSpan limit)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _openingBanner = ready;
+        StartupRefresh = RefreshOnStartupAsync();
+        return Task.WhenAny(ready.Task, Task.Delay(limit));
+    }
+
+    private async Task RefreshOnStartupAsync()
+    {
+        Task refresh = RefreshAsync();
+        int request = _refreshRequest;
+        try
+        {
+            await refresh;
+        }
+        catch (Exception error)
+        {
+            // The initial scan has no caller to retry it yet. Leave the folder controls usable.
+            if (request == _refreshRequest && _openingBanner is not null)
+            {
+                SetBanner(null, null, null);
+            }
+
+            _log.Write($"startup refresh: {error}");
+        }
+    }
+
     /// <summary>Reads everything again: the profile, the game folder (on a worker thread), the machine.</summary>
     public Task RefreshAsync() => RefreshFolderAsync(null);
 
@@ -652,13 +676,17 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             ?? (LocalEdition && Directory.Exists(Path.Combine(_launcherDirectory, "Game")) ? "Game" : null);
         string appDir = _launcherDirectory;
 
+        bool opening = _openingBanner is not null;
         // v0.1.9 (FIXES D12 P-1): the controller list is read beside the refresh, as a task of its own from here on. It never decides when the game folder is
         // shown, and nothing it does (a device that is slow to name itself or never does, an exception) can cost more than the names on the Controls page
         Task controllers = _controllers.ReadAsync();
-        (GameFolderInfo folder, IReadOnlyList<string> graphics, IReadOnlyList<MonitorEntry> monitors, string? shad) = await Task.Run(() =>
+        var (folder, graphics, monitors, shad, initialArt) = await Task.Run(() =>
         {
             GameFolderInfo info = inspected ?? GameFolderCheck.Inspect(remembered);
-            return (info, SystemInfo.VideoAdapters(), MonitorSource(), SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
+            // Reuse the checked folder, including any patch. Only frozen bitmaps cross threads.
+            var art = opening && info is { IsReady: true, Path: { } path } ? LauncherArt.LoadHero(path) : default;
+            return (info, SystemInfo.VideoAdapters(), MonitorSource(),
+                SaveTools.FindShadPs4Image(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), art);
         });
         if (request != _refreshRequest)
         {
@@ -687,9 +715,18 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             FolderMessage = string.Empty;
         }
 
+        if (opening)
+        {
+            SetBanner(folder.IsReady ? folder.Path : null, initialArt.Background, initialArt.Logo);
+        }
+
         ReloadBackups();
         await LoadAchievementsAsync();
-        await LoadHeroAsync();
+        if (!opening)
+        {
+            await LoadHeroAsync();
+        }
+
         await LoadGameIconAsync();
 
         // on a normal PC the names are there long before; a list that takes longer than the short wait is shown when it comes
@@ -740,12 +777,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     {
         if (!_folder.IsReady || _folder.Path is null)
         {
-            _heroArtFolder = null;
-            _heroLogo = null;
-            Raise(nameof(HeroLogo));
-            Raise(nameof(LogoVisibility));
-            Raise(nameof(TitleTextVisibility));
-            HeroArt = null;
+            SetBanner(null, null, null);
             return;
         }
 
@@ -761,12 +793,23 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             return;
         }
 
+        SetBanner(folder, art, logo);
+    }
+
+    // Publish both sources and the fallback choice together, before the first visible layout.
+    private void SetBanner(string? folder, BitmapSource? art, BitmapSource? logo)
+    {
+        var opening = _openingBanner;
+        _openingBanner = null;
         _heroArtFolder = folder;
+        _heroArt = art;
         _heroLogo = logo;
+        Raise(nameof(HeroArt));
         Raise(nameof(HeroLogo));
         Raise(nameof(LogoVisibility));
         Raise(nameof(TitleTextVisibility));
-        HeroArt = art;
+        Raise(nameof(FallbackVisibility));
+        opening?.TrySetResult();
     }
 
     private void RebuildDerived()

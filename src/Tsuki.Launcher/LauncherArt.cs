@@ -21,6 +21,16 @@ public static class LauncherArt
     /// <summary>The largest width of a returned bitmap; wider pictures are box-filtered down by a whole factor.</summary>
     public const int MaxWidth = 1600;
 
+    // Parallel tile decoding wraps format errors in AggregateException. A bad picture
+    // should not throw away the rest of the game folder check.
+    private static bool Unreadable(Exception error) => error switch
+    {
+        AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(Unreadable),
+        IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException
+            or NotSupportedException or OverflowException or Tsuki.Data.Containers.ContainerFormatException => true,
+        _ => false,
+    };
+
     /// <summary>Reads a UI sheet child of the game folder as a frozen bitmap; null when the folder cannot be read.</summary>
     /// <param name="gameFolder">The CUSA47999 folder (opened read-only).</param>
     /// <param name="set">The sheet set.</param>
@@ -33,7 +43,7 @@ public static class LauncherArt
             using GameFolderSource source = GameFolderSource.Open(gameFolder);
             return ToBitmap(source.UiSheet(set, language, child));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException or Tsuki.Data.Eboot.EbootFormatException)
+        catch (Exception e) when (Unreadable(e))
         {
             return null;
         }
@@ -44,10 +54,10 @@ public static class LauncherArt
     {
         try
         {
-            using GameFolderSource source = GameFolderSource.Open(gameFolder);
+            using GameFolderSource source = GameFolderSource.Open(gameFolder, decodeParallelism: Math.Min(4, Environment.ProcessorCount));
             return (ToBitmap(source.UiSheet(UiSet.TitleParts, Language.En, TitleBackgroundChild)), CropToContent(ToBitmap(source.UiSheet(UiSet.TitleParts, Language.En, TitleLogoChild))));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException or Tsuki.Data.Eboot.EbootFormatException)
+        catch (Exception e) when (Unreadable(e))
         {
             return (null, null);
         }

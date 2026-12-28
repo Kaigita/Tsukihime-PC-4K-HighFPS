@@ -247,6 +247,7 @@ public partial class LauncherApp : Application
             return;
         }
 
+        Task firstFrame = model.PrepareWindowAsync(TimeSpan.FromSeconds(1.2));
         var window = new MainWindow(model);
         MainWindow = window;
         // package K43: the window writes Arcueid (or the crescent, Help & about) into the two programs of its folder once the game folder is read, off its thread.
@@ -262,8 +263,18 @@ public partial class LauncherApp : Application
             model.Log.Write("program icons: this folder is a build of the source, not a published release (no hostfxr.dll beside the launcher); its programs are left as they are");
         }
 
-        window.Show();
-        _ = model.RefreshAsync();
+        // Build the WPF templates while the background scan is still running.
+        window.ShellView.Measure(new Size(window.Width, window.Height));
+        ShowWhenReady(window, firstFrame);
+    }
+
+    private async void ShowWhenReady(MainWindow window, Task firstFrame)
+    {
+        await firstFrame;
+        if (MainWindow == window && !Dispatcher.HasShutdownStarted)
+        {
+            window.Show();
+        }
     }
 
     /// <summary>

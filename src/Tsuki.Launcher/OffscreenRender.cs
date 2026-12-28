@@ -379,6 +379,7 @@ internal static partial class OffscreenRender
         }
 
         await SaveChangeSelfTestAsync(model, paths, Check);
+        await StartupBannerSelfTestAsync(paths, gameFolder, Check);
         await EnhancedSelfTestAsync(paths, Check);
         await SettingsControlsSelfTestAsync(paths, Check);
         return report.ToString();

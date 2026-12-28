@@ -32,6 +32,21 @@ public sealed partial class WindowsLauncherBoxTests
     }
 
     [Fact]
+    public void TheWindowsLauncherWaitsForTheFirstBannerBeforeShowingTheWindow()
+    {
+        string code = File.ReadAllText(AppFile);
+        string startup = Body(code, "protected override void OnStartup(");
+        int scan = startup.IndexOf("model.PrepareWindowAsync(", StringComparison.Ordinal);
+        int construct = startup.IndexOf("new MainWindow(model)", StringComparison.Ordinal);
+        int present = startup.IndexOf("ShowWhenReady(window, firstFrame);", StringComparison.Ordinal);
+        Assert.True(scan >= 0 && scan < construct && construct < present);
+        Assert.DoesNotContain("window.Show();", startup, StringComparison.Ordinal);
+        string show = Body(code, "private async void ShowWhenReady(");
+        int ready = show.IndexOf("await firstFrame;", StringComparison.Ordinal);
+        Assert.True(ready >= 0 && show.IndexOf("window.Show();", StringComparison.Ordinal) > ready);
+    }
+
+    [Fact]
     public void TheWindowsLauncherOpensABoxInOnePlaceAndNeverInAVerificationMode()
     {
         var hits = new List<string>();

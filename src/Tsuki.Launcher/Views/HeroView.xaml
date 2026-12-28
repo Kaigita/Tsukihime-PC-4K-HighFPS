@@ -14,8 +14,8 @@
   </UserControl.Resources>
   <Border x:Name="Frame" CornerRadius="10" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Background="{StaticResource NightBrush}">
     <Grid>
-      <!-- the drawn moon: shown until the game's own title art can be read -->
-      <Viewbox Stretch="UniformToFill" Visibility="{Binding FallbackVisibility}">
+      <!-- the drawn moon: used only if the game has no readable title art -->
+      <Viewbox x:Name="FallbackMoon" Stretch="UniformToFill" Visibility="{Binding FallbackVisibility}">
         <Canvas Width="900" Height="290">
           <Canvas.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -94,8 +94,8 @@
       <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="38,0,0,0">
         <local:TrackedText Text="{DynamicResource Ui.Native}" Style="{StaticResource SmallCaps}" FontSize="11.5" Tracking="2.6" Visibility="{Binding MaintenanceVisibility}"/>
         <Grid Margin="0,4,0,0">
-          <!-- the title in the serif, until the game's own logo cell can be read -->
-          <Viewbox Visibility="{Binding TitleTextVisibility}" MaxWidth="{Binding Width, ElementName=Logo}"
+          <!-- use the serif title only if the logo is unavailable -->
+          <Viewbox x:Name="FallbackTitle" Visibility="{Binding TitleTextVisibility}" MaxWidth="{Binding Width, ElementName=Logo}"
                    HorizontalAlignment="Left" Stretch="Uniform" StretchDirection="DownOnly">
             <StackPanel>
               <local:TrackedText Text="TSUKIHIME" FontFamily="{StaticResource SerifFont}" FontSize="60" Tracking="5" Foreground="{StaticResource TextBrush}">
