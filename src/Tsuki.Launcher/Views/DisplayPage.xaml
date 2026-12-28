@@ -24,7 +24,8 @@
         <StackPanel>
           <local:TrackedText Text="{DynamicResource Ui.WindowSizeGroup}" Style="{StaticResource SmallCaps}"/>
           <Rectangle Style="{StaticResource GoldDivider}" Margin="0,11,0,16"/>
-          <views:SettingsListBox Style="{StaticResource Segmented}" ItemsSource="{Binding WindowSizes}"
+          <views:SettingsListBox x:Name="SizePresets" Style="{StaticResource Segmented}" ItemsSource="{Binding WindowSizes}"
+                   IsEnabled="{Binding CanEditWindowSize}" IsSynchronizedWithCurrentItem="False"
                    SelectedItem="{Binding SelectedWindowSize, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                    DisplayMemberPath="Label" HorizontalAlignment="Left" Width="520" AutomationProperties.Name="{DynamicResource Ui.WindowSize}"/>
           <TextBlock x:Name="WindowSizeNote" Style="{StaticResource Muted}" Margin="2,12,0,0" TextWrapping="Wrap" Text="{DynamicResource Ui.WindowSizeNote}"/>

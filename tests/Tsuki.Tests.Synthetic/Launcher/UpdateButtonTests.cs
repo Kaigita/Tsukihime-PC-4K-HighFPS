@@ -150,12 +150,14 @@ public sealed class UpdateButtonTests : IDisposable
         Assert.Equal("1", (string?)log.Attribute("Grid.Column"));
         Assert.Equal("2", (string?)play.Attribute("Grid.Column"));
         Assert.Equal("42", (string?)log.Attribute("Height"));
-        Assert.Equal([log, play], footer.Elements(Xaml + "Button"));
+        var shortcut = footer.Elements(Xaml + "Button").Single(b => (string?)b.Attribute("Command") == "{Binding DesktopShortcutCommand}");
+        Assert.Equal("0", (string?)shortcut.Attribute("Grid.Column"));
+        Assert.Equal([shortcut, log, play], footer.Elements(Xaml + "Button"));
+        Assert.DoesNotContain("DesktopShortcutCommand", File.ReadAllText(Path.Combine(root, "Views", "PlayPage.xaml")), StringComparison.Ordinal);
         Assert.Equal("{DynamicResource Ui.Log}", (string?)log.Attribute("Content"));
         Assert.Equal("{Binding PlayCommand}", (string?)play.Attribute("Command"));
-        var status = footer.Descendants(Xaml + "TextBlock").Single(t => (string?)t.Attribute("Text") == "{Binding StatusLine}");
-        Assert.Equal("CharacterEllipsis", (string?)status.Attribute("TextTrimming"));
-        Assert.NotEqual(Xaml + "StackPanel", status.Parent!.Name);
+        Assert.DoesNotContain("StatusLine", footer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(footer.Descendants(Xaml + "Ellipse"));
         Assert.DoesNotContain("UpdateButton", shell.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("UpdateOverlay", shell.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("CheckForUpdates", File.ReadAllText(Path.Combine(root, "Views", "HelpPage.xaml")), StringComparison.Ordinal);

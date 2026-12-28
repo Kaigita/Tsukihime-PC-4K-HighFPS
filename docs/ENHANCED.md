@@ -1,4 +1,4 @@
-# Tsuki Enhanced 1.0.6 · Windows x64
+# Tsuki Enhanced 1.0.7 · Windows x64
 
 [中文](#中文) · [English](#english) · [Build from source](#build-from-source)
 
@@ -6,7 +6,7 @@
 
 ### 第一次使用
 
-1. 在 Windows 10 或 11 的 Intel / AMD 64 位电脑上，下载并完整解压 `Tsuki-Enhanced-1.0.6-win-x64.zip`。请使用可写目录，保留两个程序、所有动态库和子目录。需要支持 OpenGL 3.3 的显卡驱动。压缩包随附 .NET 10、SDL3 和 FFmpeg。
+1. 在 Windows 10 或 11 的 Intel / AMD 64 位电脑上，下载并完整解压 `Tsuki-Enhanced-1.0.7-win-x64.zip`。请使用可写目录，保留两个程序、所有动态库和子目录。需要支持 OpenGL 3.3 的显卡驱动。压缩包随附 .NET 10、SDL3 和 FFmpeg。
 2. 运行 `TsukihimeLauncher.exe`。本包不含游戏、译文或存档。请准备自己的 PS4 游戏文件，在「游戏文件」页选中包含 `eboot.bin`、`image`、`data` 和 `sce_sys` 的文件夹。程序目录下的 `Game` 也可以被识别。主要适配版本为 CUSA47999 1.01。
 3. 在首页启动游戏。第一次启动时，启动器跟随 Windows 界面语言。中文环境显示简体中文，其他环境或识别失败时显示英文。点右上角的 `中文` 或 `EN` 随时切换。选择保存在当前配置目录的 `launcher.locale` 中。游戏内的文字、配音和语言选项保持独立。
 
@@ -20,6 +20,12 @@
 两个选项可以独立开关。下一次启动游戏时生效，旧配置中明确关闭的选项仍会关闭。帧率上限位于高帧率选项内。刷新率无法识别时按 60 Hz 处理。实际帧率取决于显示器、驱动和硬件负载，游戏逻辑仍按 60 Hz 推进。原始影片和逐帧素材的时间轴保持不变。非循环影片播完后，连续到达的逻辑帧会沿用最终播放时间，避免影片结束后计时继续增长。
 
 4K 合成不会修改屏幕分辨率或重绘原画。在 720p、1080p 和 1440p 屏幕上，超采样会额外占用显存和渲染时间。若分配大画布失败，程序会尝试在本次运行中回退到 1080p。原版点阵字库、注音、颜色、描边和文字特效沿用游戏的数据。缩放、字形边缘采样和抗锯齿由渲染器处理。没有新增 AI 超分、DLSS 或插帧选项。Windows 的「全屏」使用无边框桌面窗口。
+
+### 1.0.7 首页快捷设置
+
+- 「窗口尺寸」在首页「全屏」旁，与「显示」页同步。开启全屏后，两处尺寸选择都会变灰并锁定。关闭全屏会恢复上次的窗口尺寸。可选尺寸取决于所选显示器的可用区域。
+- 首页底栏左侧改为「创建桌面快捷方式」，原先的状态摘要已移除。快捷方式直接启动游戏。替换同名快捷方式前会先请你确认。
+- 「按键提示」里的「自动」会根据最近使用的键盘、鼠标或手柄切换提示图标。帧率的「自动」单独跟随显示器刷新率。
 
 ### 1.0.6 启动器说明
 
@@ -43,7 +49,7 @@ Windows 启动器不检查、下载或安装新版本。旧配置中的 `update_
 
 ## English
 
-Extract **Tsuki-Enhanced-1.0.6-win-x64.zip** into a writable folder on 64-bit Windows 10 or 11. Keep both programs, all DLLs and subfolders together. The package includes .NET 10, SDL3 and FFmpeg. A graphics driver supporting OpenGL 3.3 is required. Supply your own extracted PS4 game files. The primary target is CUSA47999 1.01.
+Extract **Tsuki-Enhanced-1.0.7-win-x64.zip** into a writable folder on 64-bit Windows 10 or 11. Keep both programs, all DLLs and subfolders together. The package includes .NET 10, SDL3 and FFmpeg. A graphics driver supporting OpenGL 3.3 is required. Supply your own extracted PS4 game files. The primary target is CUSA47999 1.01.
 
 Open `TsukihimeLauncher.exe`. Use **Game files** to select the folder containing `eboot.bin`, `image`, `data` and `sce_sys`, or put that folder beside the programs under the name `Game`. Start the game from **Play**. More layouts are covered in the [setup guide](SETUP_GUIDE.md).
 
@@ -57,6 +63,12 @@ Both enhancements default to **on**. Explicit choices in existing profiles are r
 Windows fullscreen uses a borderless desktop window. The launcher does not check for, download or install releases. A legacy `update_check` key has no effect on Windows. Local game patch detection is independent of program updates.
 
 To upgrade manually, close both programs, back up your profile and extract the new ZIP into a fresh directory. Normal profiles stay in `%APPDATA%\Tsuki`. In portable mode, copy the complete `save` folder next to the new executables before launching. Check relative game paths after moving. Keep the old programs and backup until you verify your progress.
+
+## Play page in 1.0.7
+
+- **Window size** sits beside **Fullscreen** on Play and shares its value with Display. Fullscreen locks both selectors. Switching back restores your window size. Available presets depend on the selected monitor's work area.
+- **Create desktop shortcut** replaces the status line on the left of the Play footer. The shortcut launches the game directly. Replacing an existing link requires confirmation.
+- **Auto** under **Button prompts** follows your last input device. The separate frame rate **Auto** follows your display's refresh rate.
 
 ## Launcher wording in 1.0.6
 

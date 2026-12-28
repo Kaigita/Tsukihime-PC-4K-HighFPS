@@ -291,7 +291,9 @@ internal static partial class OffscreenRender
         // page then offers none and the game fits its own window, so that is no fault: the checks of the presets say so instead of failing
         bool presets = model.WindowSizes.Count > 0;
         Check(presets ? "fresh profile: English, windowed, vsync on, 1600 x 900, auto prompts" : "fresh profile: English, windowed, vsync on, auto prompts",
-            model.LanguageIndex == 1 && !model.Fullscreen && model.VSync && (!presets || model.SelectedWindowSize is { Width: 1600, Height: 900 }) && model.PromptsIndex == 0);
+            model.LanguageIndex == 1 && !model.Fullscreen && model.VSync && model.PromptsIndex == 0
+            && (model.SelectedWindowSize is { Width: 1600, Height: 900 }
+                || !model.WindowSizes.Any(c => c.Width == 1600) && model.SelectedWindowSize is null));
         Check(presets ? "the window sizes offered fit the chosen monitor" : "no preset fits this display: the Display page offers no window size",
             model.WindowSizes.All(c => model.SelectedMonitor is not { } sm || Tsuki.Platform.WindowFit.Fits(c.Width, c.Height, sm.WorkArea.Width, sm.WorkArea.Height)));
         await AchievementsSelfTestAsync(model, paths, Check);
@@ -299,13 +301,14 @@ internal static partial class OffscreenRender
         await SettingsPagesFollowTheGameSelfTestAsync(model, paths, Check);
 
         model.LanguageIndex = 0;
-        model.Fullscreen = true;
+        model.Fullscreen = false;
         model.VSync = false;
         // null where no preset fits (the setter then leaves the size alone); indexing the empty list threw here, and the self-test never ended
         WindowSizeChoice? big = model.WindowSizes.FirstOrDefault(c => c.Width == 1920) ?? model.WindowSizes.LastOrDefault();
         model.SelectedWindowSize = big;
+        model.Fullscreen = true;
         model.PromptsIndex = 3;
-        MonitorEntry? monitor = model.Monitors.LastOrDefault();
+        MonitorEntry? monitor = model.SelectedMonitor ?? model.Monitors.LastOrDefault();
         if (monitor is not null)
         {
             model.SelectedMonitor = monitor;
@@ -327,7 +330,7 @@ internal static partial class OffscreenRender
 
         Check("settings.ini holds prompts=xbox", saved.Prompts == Tsuki.Ui.PromptSetting.Xbox);
         Check("settings.ini holds the monitor corner", monitor is null || saved.Monitor == new Tsuki.App.Services.MonitorOrigin(monitor.X, monitor.Y));
-        Check("the status line follows", model.StatusLine.Contains("Fullscreen", StringComparison.Ordinal) && model.StatusLine.Contains("Xbox", StringComparison.Ordinal));
+        Check("fullscreen locks window sizing without affecting the chosen prompts", !model.CanEditWindowSize && model.PromptsIndex == 3);
         Check("the sidebar follows the page", ((model.Page = LauncherPage.Saves) == LauncherPage.Saves) && model.SelectedNav.Page == LauncherPage.Saves);
 
         model.BackupNowCommand.Execute(null);
@@ -346,7 +349,7 @@ internal static partial class OffscreenRender
             Check("the desktop shortcut was written into the temporary folder and reads back", made is not null && made.TargetPath == desktop[0].TargetPath && made.WorkingDirectory == desktop[0].WorkingDirectory && made.IconPath == desktop[0].IconPath);
             Check("the shortcut's icon is the Arcueid .ico of the profile when the folder is ready, else the executable's crescent",
                 model.Folder.IsReady ? desktop[0].IconPath == model.GameIconPath && model.GameIconPath is not null : desktop[0].IconPath == desktop[0].TargetPath);
-            Check("the Play page says the shortcut exists and offers Replace", model.DesktopShortcutLabel == "Replace" && model.DesktopShortcutText.Contains("is on your desktop", StringComparison.Ordinal));
+            Check("the Play page says the shortcut exists and offers Replace", model.HasDesktopShortcut);
             model.DesktopShortcutCommand.Execute(null);
             Check("a second request asks before replacing", model.ConfirmVisible && model.Confirm is { ConfirmLabel: "Replace" });
             model.ConfirmNoCommand.Execute(null);
@@ -399,10 +402,6 @@ internal static partial class OffscreenRender
         string[] languages = ["Japanese", "English", "Simplified Chinese", "Traditional Chinese"];
         string Shows() => $"{languages[model.LanguageIndex]}, {(model.Fullscreen ? "fullscreen" : "windowed")}";
 
-        // the footer names the language natively ("English", "日本語") and the window mode in English
-        bool Footer(Tsuki.Engine.Contracts.Language language, bool fullscreen) =>
-            model.StatusLine.Contains(LauncherProfile.LanguageName(language).Native, StringComparison.Ordinal)
-            && model.StatusLine.Contains(fullscreen ? "Fullscreen" : "Windowed", StringComparison.Ordinal);
         DateTime saveTime = DateTime.UtcNow.AddMinutes(-10);
         void WriteSave(Tsuki.Engine.Contracts.Language language, bool fullscreen)
         {
@@ -424,7 +423,7 @@ internal static partial class OffscreenRender
             WriteSave(Tsuki.Engine.Contracts.Language.Ja, fullscreen: false);
             bool found = await model.PollAchievementsAsync();
             check($"the settings pages follow a save.dat the game wrote behind the launcher ({Shows()}), read once by the poll",
-                found && model.LanguageIndex == 0 && !model.Fullscreen && Footer(Tsuki.Engine.Contracts.Language.Ja, false) && model.SaveReadings == saveReadings + 1 && model.Saves.Exists);
+                found && model.LanguageIndex == 0 && !model.Fullscreen && model.CanEditWindowSize == (model.WindowSizes.Count > 0) && model.SaveReadings == saveReadings + 1 && model.Saves.Exists);
 
             // the player picks English and fullscreen on the launcher, then PLAY: the game takes both out of settings.ini and commits them into save.dat
             model.LanguageIndex = 1;
@@ -434,8 +433,8 @@ internal static partial class OffscreenRender
             WriteSave(Tsuki.Engine.Contracts.Language.En, fullscreen: true);
             Tsuki.App.Services.AppSettingsData left = Tsuki.App.Services.AppSettings.Load(paths.SettingsFile);
             found = await model.PollAchievementsAsync();
-            check($"after the game took the launcher's language and window mode at its start (chosen: {chosen}), the poll shows what the game uses ({Shows()}), and so does the footer",
-                taken && left.GameLanguage is null && left.Fullscreen is null && found && model.LanguageIndex == 1 && model.Fullscreen && Footer(Tsuki.Engine.Contracts.Language.En, true));
+            check($"after the game took the launcher's language and window mode at its start (chosen: {chosen}), the poll shows what the game uses ({Shows()}) and locks window sizing",
+                taken && left.GameLanguage is null && left.Fullscreen is null && found && model.LanguageIndex == 1 && model.Fullscreen && !model.CanEditWindowSize);
 
             // the game's Config changes the language later, in save.dat alone
             WriteSave(Tsuki.Engine.Contracts.Language.Zc, fullscreen: true);

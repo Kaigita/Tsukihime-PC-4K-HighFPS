@@ -41,34 +41,40 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
-    <!-- The same dark field as the folder picker, with an editable cap and a short preset list. -->
-    <Style x:Key="FrameLimitCombo" TargetType="ComboBox">
+    <!-- The editable frame cap and the window preset picker share a field and popup. -->
+    <Style x:Key="PlayCombo" TargetType="ComboBox">
       <Setter Property="Background" Value="#0D142D"/>
       <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
       <Setter Property="BorderBrush" Value="#344571"/>
       <Setter Property="FontSize" Value="13.5"/>
-      <Setter Property="IsEditable" Value="True"/>
       <Setter Property="IsTextSearchEnabled" Value="False"/>
-      <Setter Property="StaysOpenOnEdit" Value="True"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="ItemContainerStyle">
         <Setter.Value>
           <Style TargetType="ComboBoxItem">
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
             <Setter Property="Template">
               <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
                   <Border x:Name="Tile" Padding="10,7" CornerRadius="5" Background="Transparent">
-                    <TextBlock x:Name="Value" Text="{TemplateBinding Content}" Foreground="{StaticResource TextBrush}" FontSize="13.5"/>
+                    <ContentPresenter VerticalAlignment="Center">
+                      <ContentPresenter.Resources>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="FontSize" Value="13.5"/>
+                          <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"/>
+                        </Style>
+                      </ContentPresenter.Resources>
+                    </ContentPresenter>
                   </Border>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsSelected" Value="True">
                       <Setter TargetName="Tile" Property="Background" Value="#243963"/>
-                      <Setter TargetName="Value" Property="Foreground" Value="{StaticResource MoonPaleBrush}"/>
+                      <Setter Property="Foreground" Value="{StaticResource MoonPaleBrush}"/>
                     </Trigger>
                     <Trigger Property="IsHighlighted" Value="True">
                       <Setter TargetName="Tile" Property="Background" Value="{StaticResource AccentBrush}"/>
-                      <Setter TargetName="Value" Property="Foreground" Value="#0A0F24"/>
+                      <Setter Property="Foreground" Value="#0A0F24"/>
                     </Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -86,12 +92,15 @@
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
                     <Grid Background="Transparent">
-                      <TextBlock Text="FPS" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11" Margin="0,0,33,0"/>
                       <Path Data="M 0,0 L 4,4 8,0" Stroke="{StaticResource MoonPaleBrush}" StrokeThickness="1.5" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,13,0"/>
                     </Grid>
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
+              <TextBlock x:Name="FrameUnit" Text="FPS" Foreground="{StaticResource MutedBrush}" IsHitTestVisible="False"
+                         VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11" Margin="0,0,33,0"/>
+              <TextBlock x:Name="SizeValue" Text="{Binding WindowSizeLabel}" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center"
+                         Margin="6,0,25,0" Foreground="{TemplateBinding Foreground}" FontSize="13.5"/>
               <TextBox x:Name="PART_EditableTextBox" Style="{x:Null}" Background="Transparent" Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource MoonPaleBrush}"
                        BorderThickness="0" Padding="0" Margin="10,2,58,2" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FontSize="13.5" IsReadOnly="{TemplateBinding IsReadOnly}">
                 <TextBox.Template>
@@ -110,6 +119,13 @@
               </Popup>
             </Grid>
             <ControlTemplate.Triggers>
+              <Trigger Property="IsEditable" Value="True">
+                <Setter TargetName="SizeValue" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
+              <Trigger Property="IsEditable" Value="False">
+                <Setter TargetName="FrameUnit" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
               <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource MoonPaleBrush}"/>
               </Trigger>
@@ -117,7 +133,12 @@
                 <Setter TargetName="Box" Property="BorderBrush" Value="#719BEC"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.62"/>
+                <Setter Property="Opacity" Value="0.72"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="#343E56"/>
+                <Setter TargetName="Box" Property="Background" Value="#171E31"/>
+                <Setter TargetName="SizeValue" Property="Foreground" Value="#ADB5C7"/>
+                <Setter TargetName="Drop" Property="Cursor" Value="Arrow"/>
+                <Setter TargetName="Drop" Property="Opacity" Value="0.55"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -150,7 +171,7 @@
             <TextBlock Text="{DynamicResource Ui.HighFrameRate}" VerticalAlignment="Center" Style="{StaticResource RowTitle}" FontSize="14"/>
             <CheckBox Grid.Column="1" x:Name="HighFrameRateSwitch" Style="{StaticResource Switch}" VerticalAlignment="Center"
                       IsChecked="{Binding HighFrameRate, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="{DynamicResource Ui.HighFrameRate}"/>
-            <ComboBox x:Name="FrameCap" Grid.Column="2" Width="116" Height="36" Margin="14,0,0,0" Style="{StaticResource FrameLimitCombo}"
+            <ComboBox x:Name="FrameCap" IsEditable="True" StaysOpenOnEdit="True" Grid.Column="2" Width="116" Height="36" Margin="14,0,0,0" Style="{StaticResource PlayCombo}"
                       ItemsSource="{Binding FrameRateOptions}" Text="{Binding FrameLimitText, Mode=OneWay}" IsEnabled="{Binding CanEditFrameLimit}"
                       ToolTip="{Binding FrameLimitTip}" AutomationProperties.HelpText="{Binding FrameLimitTip}" AutomationProperties.Name="{DynamicResource Ui.FrameLimit}"
                       PreviewKeyDown="OnCapKey" LostKeyboardFocus="OnCapBlur" DropDownClosed="OnCapClosed" SelectionChanged="OnCapSelection"/>
@@ -187,15 +208,38 @@
               <ListBoxItem Content="&#x7E41;&#x9AD4;&#x4E2D;&#x6587;" FontFamily="Microsoft JhengHei UI" Visibility="{Binding ZtVisibility}"/>
             </views:SettingsListBox>
             <Grid x:Name="FullscreenRow" Margin="0,13,0,0">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
               <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock Text="{DynamicResource Ui.Fullscreen}" Style="{StaticResource RowTitle}" FontSize="13.5"/>
-                <TextBlock Visibility="{Binding MaintenanceVisibility}" Text="{DynamicResource Ui.Borderless}" Style="{StaticResource Muted}" FontSize="12" Margin="0,1,0,0"/>
-              </StackPanel>
-              <CheckBox Grid.Column="1" Style="{StaticResource Switch}" x:Name="FullscreenSwitch" IsChecked="{Binding Fullscreen, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Ui.Fullscreen}"/>
+              <TextBlock Text="{DynamicResource Ui.Fullscreen}" Style="{StaticResource RowTitle}" FontSize="13.5" VerticalAlignment="Center"/>
+              <CheckBox Grid.Column="1" Style="{StaticResource Switch}" x:Name="FullscreenSwitch" Margin="10,0,0,0" IsChecked="{Binding Fullscreen, Mode=TwoWay}"
+                        VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Ui.Fullscreen}"/>
+              <TextBlock Grid.Column="3" x:Name="SizeLabel" Text="{DynamicResource Ui.CompactSize}" FontSize="13.5" VerticalAlignment="Center">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource RowTitle}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding CanEditWindowSize}" Value="False">
+                        <Setter Property="Foreground" Value="#8994AD"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <views:SettingsComboBox Grid.Column="4" x:Name="WindowSizePicker" Width="124" Height="34" Margin="10,0,0,0"
+                                      Style="{StaticResource PlayCombo}" VerticalAlignment="Center" IsSynchronizedWithCurrentItem="False"
+                                      ItemsSource="{Binding WindowSizes}" DisplayMemberPath="Label"
+                                      SelectedItem="{Binding SelectedWindowSize, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
+                                      IsEnabled="{Binding CanEditWindowSize}" AutomationProperties.Name="{DynamicResource Ui.WindowSize}"/>
+              <TextBlock Grid.Row="1" Grid.ColumnSpan="5" Visibility="{Binding MaintenanceVisibility}" Text="{DynamicResource Ui.Borderless}"
+                         Style="{StaticResource Muted}" FontSize="12" Margin="0,1,0,0"/>
             </Grid>
             <TextBlock x:Name="PromptsLabel" Text="{DynamicResource Ui.Prompts}" Style="{StaticResource RowTitle}" FontSize="13.5" Margin="0,13,0,0"/>
             <views:SettingsListBox Style="{StaticResource Segmented}" x:Name="PromptOptions" SelectedIndex="{Binding PromptsIndex, Mode=TwoWay, UpdateSourceTrigger=Explicit}" Margin="0,8,0,0" AutomationProperties.Name="{DynamicResource Ui.Prompts}">
@@ -204,18 +248,6 @@
               <ListBoxItem Content="PlayStation"/>
               <ListBoxItem Content="Xbox"/>
             </views:SettingsListBox>
-            <!-- package K20: Tsukihime.lnk on the desktop, so the game starts without the launcher once the folder is set -->
-            <Grid x:Name="ShortcutRow" Margin="0,13,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock Text="{DynamicResource Ui.Shortcut}" Style="{StaticResource RowTitle}" FontSize="13.5"/>
-                <TextBlock Visibility="{Binding MaintenanceVisibility}" Text="{Binding DesktopShortcutText}" Style="{StaticResource Muted}" FontSize="12" Margin="0,1,8,0" TextWrapping="Wrap"/>
-              </StackPanel>
-              <Button Grid.Column="1" x:Name="DesktopShortcut" Content="{local:UiLabel DesktopShortcutLabel}" Style="{StaticResource GhostButton}" Command="{Binding DesktopShortcutCommand}" Height="34" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Ui.CreateShortcut}"/>
-            </Grid>
           </StackPanel>
         </Border>
       </Grid>

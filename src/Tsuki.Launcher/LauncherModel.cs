@@ -201,6 +201,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             {
                 Raise(nameof(SelectedNav));
                 Raise(nameof(EnterToPlay));
+                RefreshDesktopShortcut();
             }
         }
     }
@@ -344,8 +345,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.6"
-        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.6" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.7"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.7" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -395,7 +396,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>The window size presets the Display page offers: the ones that fit the work area of the chosen monitor (every preset while no monitor is known); package K19.</summary>
+    /// <summary>The window size presets shared by Play and Display: the ones that fit the work area of the chosen monitor (every preset while no monitor is known); package K19.</summary>
     public IReadOnlyList<WindowSizeChoice> WindowSizes
     {
         get
@@ -417,6 +418,19 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>The windowed preset is kept for the next switch back from borderless fullscreen.</summary>
+    public bool CanEditWindowSize => !Fullscreen && !_portableBusy && !_profileRestartRequired && WindowSizes.Count != 0;
+
+    /// <summary>Also show the effective size when a custom or clamped window has no matching preset.</summary>
+    public string WindowSizeLabel
+    {
+        get
+        {
+            (int w, int h) = _profile.EffectiveWindowSize(SelectedMonitor?.WorkArea);
+            return $"{w} × {h}";
+        }
+    }
+
     /// <summary>The preset in use, or null for a size that is none of the offered ones (a size the player dragged the window to, or one too big for the monitor, which the game clamps).</summary>
     public WindowSizeChoice? SelectedWindowSize
     {
@@ -427,10 +441,19 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         }
         set
         {
-            if (value is not null)
+            if (value is null || _publishingProfile)
             {
-                UpdateSettings(s => s with { WindowWidth = value.Width, WindowHeight = value.Height });
+                return;
             }
+
+            // A popup or a delayed selection can outlive a change of mode or monitor.
+            if (!CanEditWindowSize || !WindowSizes.Contains(value))
+            {
+                RestoreSetting(nameof(SelectedWindowSize));
+                return;
+            }
+
+            UpdateSettings(s => s with { WindowWidth = value.Width, WindowHeight = value.Height });
         }
     }
 
@@ -454,9 +477,6 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             }
         }
     }
-
-    /// <summary>The footer's status line.</summary>
-    public string StatusLine => Chinese ? ChineseUi.Status(_profile, SelectedMonitor) : _profile.StatusLine(SelectedMonitor is { } m ? (m.Width, m.Height) : null, SelectedMonitor?.WorkArea);
 
     /// <summary>The key table.</summary>
     public IReadOnlyList<KeyRow> Keys => KeyTable.Rows;
@@ -607,12 +627,17 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     /// <summary>The launcher program next to the game, or null in a development build of the game alone.</summary>
     public string? LauncherExe => GameLauncher.FindLauncher(_launcherDirectory);
 
-    /// <summary>"Tsukihime.lnk is on your desktop" or "No desktop shortcut yet": the state of the desktop shortcut for the Play page.</summary>
-    public string DesktopShortcutText =>
-        File.Exists(Path.Combine(ShortcutFolders.Desktop, Shortcuts.GameLinkName)) ? $"{Shortcuts.GameLinkName} is on your desktop. It starts the game without the launcher." : "Start the game without the launcher, from your desktop.";
+    /// <summary>The Play footer offers to replace an existing game link, with confirmation.</summary>
+    public bool HasDesktopShortcut => File.Exists(Path.Combine(ShortcutFolders.Desktop, Shortcuts.GameLinkName));
 
-    /// <summary>The label of the desktop shortcut button: "Create" or "Replace".</summary>
-    public string DesktopShortcutLabel => File.Exists(Path.Combine(ShortcutFolders.Desktop, Shortcuts.GameLinkName)) ? "Replace" : "Create";
+    // Explorer may have moved or removed the link while the launcher was in the background.
+    internal void RefreshDesktopShortcut()
+    {
+        if (Page == LauncherPage.Play)
+        {
+            Raise(nameof(HasDesktopShortcut));
+        }
+    }
 
     // -- refresh ------------------------------------------------------------------------------------------------------
 
@@ -792,10 +817,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
 
         if (ProfileChangeRefused() || !TryUpdateSettings(change))
         {
-            // The binding ignores a synchronous reset inside its own setter. Let it finish,
-            // then read the last good value instead of loading defaults from a locked file.
-            _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Raise(property),
-                System.Windows.Threading.DispatcherPriority.DataBind);
+            RestoreSetting(property);
             return;
         }
 
@@ -803,6 +825,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         ReadProfile();
         PublishProfile(before);
     }
+
+    // WPF ignores a synchronous reset inside its own setter. Refresh from the last
+    // good profile once the binding finishes, including when the file is locked.
+    private void RestoreSetting(string property) =>
+        _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Raise(property),
+            System.Windows.Threading.DispatcherPriority.DataBind);
 
     private bool TryUpdateSettings(Func<AppSettingsData, AppSettingsData> change)
     {
@@ -908,6 +936,12 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             if (size || monitor)
             {
                 Raise(nameof(SelectedWindowSize));
+                Raise(nameof(WindowSizeLabel));
+            }
+
+            if (fullscreen || monitor)
+            {
+                Raise(nameof(CanEditWindowSize));
             }
 
             if (language)
@@ -943,11 +977,6 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             if (old.ArcueidIcon != now.ArcueidIcon)
             {
                 Raise(nameof(ShowArcueidOnPrograms));
-            }
-
-            if (language || fullscreen || monitor || size || old.Prompts != now.Prompts)
-            {
-                Raise(nameof(StatusLine));
             }
 
             if (monitor || old.Enhance4K != now.Enhance4K || old.HighFrameRate != now.HighFrameRate || old.FrameLimit != now.FrameLimit)
@@ -1115,6 +1144,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
         Raise(nameof(CanSwitchLanguage));
         Raise(nameof(CanEditGraphics));
         Raise(nameof(CanEditFrameLimit));
+        Raise(nameof(CanEditWindowSize));
         ((RelayCommand)PlayCommand).Raise();
         ((RelayCommand)BackupNowCommand).Raise();
         ((RelayCommand)ImportCommand).Raise();
@@ -1324,7 +1354,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             () => CreateShortcuts(specs));
     }
 
-    /// <summary>Writes the shortcuts and says what happened (a toast); the Play page's text follows.</summary>
+    /// <summary>Writes the shortcuts, shows the result, and refreshes the Play footer.</summary>
     public void CreateShortcuts(IReadOnlyList<ShortcutSpec> specs)
     {
         ArgumentNullException.ThrowIfNull(specs);
@@ -1347,8 +1377,7 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             ShowToast((Chinese ? "无法创建快捷方式：" : "The shortcut could not be created: ") + e.Message);
         }
 
-        Raise(nameof(DesktopShortcutText));
-        Raise(nameof(DesktopShortcutLabel));
+        Raise(nameof(HasDesktopShortcut));
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------------

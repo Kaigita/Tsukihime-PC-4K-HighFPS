@@ -656,7 +656,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
         string publish = WindowsLauncherBoxTests.Body(model, "private void PublishProfile(");
         Assert.DoesNotContain("LauncherProfile.Read(", publish, StringComparison.Ordinal);
         Assert.DoesNotContain("ProbeWritable", publish, StringComparison.Ordinal);
-        foreach (string shown in new[] { "nameof(TrophyNotice)", "nameof(TrophySound)", "nameof(LanguageIndex)", "nameof(Fullscreen)", "nameof(StatusLine)", "nameof(Saves)", "nameof(SaveText)", "nameof(ReadyRows)" })
+        foreach (string shown in new[] { "nameof(TrophyNotice)", "nameof(TrophySound)", "nameof(LanguageIndex)", "nameof(Fullscreen)", "nameof(CanEditWindowSize)", "nameof(WindowSizeLabel)", "nameof(Saves)", "nameof(SaveText)", "nameof(ReadyRows)" })
         {
             Assert.Contains(shown, publish, StringComparison.Ordinal);
         }
@@ -816,7 +816,7 @@ public sealed class WindowsAchievementsPageTests : IDisposable
 
             // the settings pages follow what the game writes while the launcher is open: its start takes the launcher's language and window mode into save.dat
             "ok    the settings pages follow a save.dat the game wrote behind the launcher (Japanese, windowed), read once by the poll",
-            "ok    after the game took the launcher's language and window mode at its start (chosen: English, fullscreen), the poll shows what the game uses (English, fullscreen), and so does the footer",
+            "ok    after the game took the launcher's language and window mode at its start (chosen: English, fullscreen), the poll shows what the game uses (English, fullscreen) and locks window sizing",
             "ok    the game's Config changes the language in save.dat alone, and the Language page follows (Simplified Chinese, fullscreen)",
             "ok    a settings.ini another program holds when the poll reads it leaves the switches as they were, not the defaults (vsync off, Notify on, sound on), and is read at the next poll once it is free (prompts 2, PlayStation)",
             "ok    a save.dat another program holds when the poll reads it leaves the pages as they were (no damaged save shown), and is read at the next poll once it is free (Traditional Chinese, windowed)",

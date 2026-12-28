@@ -79,7 +79,8 @@ public sealed class WindowsSelfTestEndTests : IDisposable
         // the three places that judged a preset say "no preset fits this display" as an ok line there: the fresh profile's size, the sizes offered, the size chosen
         string selfTest = WindowsLauncherBoxTests.Body(code, "public static async Task<string> SelfTestAsync(");
         Assert.Contains("bool presets = model.WindowSizes.Count > 0;", selfTest, StringComparison.Ordinal);
-        Assert.Contains("(!presets || model.SelectedWindowSize is { Width: 1600, Height: 900 })", selfTest, StringComparison.Ordinal);
+        Assert.Contains("!model.WindowSizes.Any(c => c.Width == 1600) && model.SelectedWindowSize is null", selfTest, StringComparison.Ordinal);
+        Assert.Contains("model.SelectedWindowSize is { Width: 1600, Height: 900 }", selfTest, StringComparison.Ordinal);
         Assert.Contains("Check(presets ? \"the window sizes offered fit the chosen monitor\" : \"no preset fits this display: the Display page offers no window size\",", selfTest, StringComparison.Ordinal);
         Assert.Matches(
             @"if \(big is null\)\s*\{\s*Check\(""no preset fits this display: [^""]*"", true\);\s*\}\s*else\s*\{\s*Check\(\$""settings\.ini holds window=\{big\.Width\}x\{big\.Height\}""[^;]*\);\s*Check\(""the Display page shows that preset as selected""[^;]*\);\s*\}",

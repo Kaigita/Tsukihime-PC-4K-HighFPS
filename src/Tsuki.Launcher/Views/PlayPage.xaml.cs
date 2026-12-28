@@ -14,6 +14,9 @@ public partial class PlayPage : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => FitPage();
+        // Reserve space for both controls at the minimum width, also with the English caption.
+        FullscreenRow.SizeChanged += (_, e) =>
+            SizeLabel.SetResourceReference(TextBlock.TextProperty, e.NewSize.Width < 350 ? "Ui.CompactSize" : "Ui.WindowSize");
     }
 
     private void FitPage()
@@ -27,12 +30,12 @@ public partial class PlayPage : UserControl
         // Fit every regular quick action even at the original 960 × 600 minimum.
         // Errors may need extra lines, so the upstream scroll viewer is still present.
         bool compact = ActualHeight < 550;
-        double available = ActualHeight - (compact ? 362 : 422);
-        Hero.Height = Math.Clamp(available, 102, Math.Max(224, ActualWidth * 0.25));
+        double available = ActualHeight - (compact ? 346 : 390);
+        Hero.Height = Math.Clamp(available, 116, Math.Max(248, ActualWidth * 0.28));
         Enhancements.Padding = compact ? new Thickness(18, 8, 18, 8) : new Thickness(22, 14, 22, 14);
         Enhancements.Margin = Cards.Margin = new Thickness(0, compact ? 10 : 14, 0, 0);
         Quick.Padding = Checks.Padding = compact ? new Thickness(16, 10, 16, 10) : new Thickness(22, 18, 22, 20);
-        FullscreenRow.Margin = PromptsLabel.Margin = ShortcutRow.Margin = new Thickness(0, compact ? 6 : 13, 0, 0);
+        FullscreenRow.Margin = PromptsLabel.Margin = new Thickness(0, compact ? 6 : 13, 0, 0);
     }
 
     private void OnEnhancement(object sender, RoutedEventArgs e)

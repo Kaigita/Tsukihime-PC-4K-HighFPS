@@ -4,7 +4,7 @@
 Both enhancements start enabled. Previous choices are kept. 4K Rendering Enhancement doubles
 the internal render dimensions. High frame rate enables Auto, presets of 90, 120, 144, 160 and
 240 FPS, or any whole number from 61 to 240. Enter confirms a typed value and Esc cancels it.
-The display limits the target and game logic stays at 60 Hz. The original quick settings remain.
+The display limits the target and game logic stays at 60 Hz. Window size is beside Fullscreen on Play.
 The upper-right language button switches the launcher between English and Simplified Chinese.
 It follows the Windows UI language on first use, with English as the fallback. A manual
 choice is saved per profile in launcher.locale, separately from the game language.
@@ -16,6 +16,8 @@ Windows 增强版快速入门
 然后回到首页启动。右上角可切换中文和英文，游戏语言单独设置。4K 渲染增强和高帧率默认开启，帧率自动跟随
 显示器，最高 240 FPS。已有配置会保留。此版没有在线更新，请手动更换程序包。普通配置位于
 %APPDATA%\Tsuki，便携模式请将整个 save 文件夹复制到新程序旁。详细说明见 docs/ENHANCED.md。
+首页「全屏」旁可选窗口尺寸，与「显示」页同步。全屏时两处都会变灰，切回窗口模式后恢复上次的尺寸。
+首页底栏左侧可创建游戏桌面快捷方式。「按键提示」中的「自动」会跟随最近使用的键鼠或手柄。
 
 Paths are given for Windows. The [Linux guide](LINUX.md) and [macOS guide](MACOS.md) give the
 paths, requirements and notes for those systems.
@@ -154,7 +156,7 @@ starts it. This notice identifies an unknown publisher; it is not a security ass
 ### 4.2 The launcher
 
 The English launcher has eight pages: **Play**, **Game files**, **Display**, **Language & sound**,
-**Controls**, **Saves**, **Achievements** (section 5.8), **Help & about**. The footer has status, **Log** and **PLAY**.
+**Controls**, **Saves**, **Achievements** (section 5.8), **Help & about**. The footer has **Log** and **PLAY**.
 Only one launcher runs at a time. On Windows, reopening it brings the existing window forward; on
 Linux and macOS a second start only says it is already open.
 
@@ -179,7 +181,9 @@ On **Play**, read all five **Ready check** rows. A warning's **Fix** link opens 
 
 ### 4.5 Quick settings, Display, Language, Controls
 
-The Play page offers language, Fullscreen, Button prompts and Desktop shortcut. Detailed settings are on:
+On Windows, Play offers language, Fullscreen, Window size and Button prompts.
+The size on Play and Display stays in sync. Fullscreen locks both selectors and keeps your windowed size.
+The following pages offer more settings.
 
 - **Display**: borderless Fullscreen, VSync, Monitor and Window size. VSync defaults to on; try off if
   the picture stutters. Size presets are 1280 × 720, 1600 × 900, 1920 × 1080 and 2560 × 1440 when they
@@ -201,7 +205,7 @@ Launcher settings go into `%APPDATA%\Tsuki\settings.ini`, read when the game sta
 `%APPDATA%\Tsuki\last_run.log`. The launcher minimises while the button says **RUNNING**, then returns
 when the game ends. An error directs you to **Log**.
 
-**Desktop shortcut** on Play, or **Game files > Shortcuts**, creates `Tsukihime.lnk`.
+**Create desktop shortcut** on the left of the Windows Play footer, or **Game files > Shortcuts**, creates `Tsukihime.lnk`.
 The latter also offers a launcher shortcut and **Start menu > Programs > Tsukihime** entries.
 Replacing an existing shortcut asks for confirmation. The game window and shortcuts use an icon made
 locally from your copy and stored under `%APPDATA%\Tsuki\icons\`. The launcher also writes it into

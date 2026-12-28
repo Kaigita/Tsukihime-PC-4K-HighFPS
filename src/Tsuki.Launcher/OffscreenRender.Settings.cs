@@ -76,6 +76,17 @@ internal static partial class OffscreenRender
                 return; // Never recurse through an unstable ItemsSource on a broken build.
             }
 
+            var full = Toggle(nameof(model.Fullscreen));
+            Choose(sizes, 1); // An already queued selection must not sneak through a fullscreen lock.
+            await Layout();
+            check("WPF fullscreen rejects a delayed window preset change on Display",
+                full.IsChecked == true && !model.CanEditWindowSize && !sizes.IsEnabled
+                && sizes.SelectedIndex == 2 && Read().WindowSize == (1920, 1080));
+            full.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            await Layout();
+            check("WPF leaving fullscreen re-enables the preset without changing it",
+                sizes.IsEnabled && sizes.SelectedIndex == 2 && Read().Fullscreen == false);
+            sizeChanges = 0;
             for (int pass = 0; pass < 2; pass++)
             {
                 shell.LanguageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -118,7 +129,7 @@ internal static partial class OffscreenRender
                 Choose(sizes, 1);
                 await Layout();
                 check($"WPF failed window edit restores the selected row and retains other settings (UI {sizes.SelectedIndex}, model {model.SelectedWindowSize?.Label}, fullscreen {model.Fullscreen}, language {model.LanguageIndex}, cap {model.FrameLimitText})",
-                    sizes.SelectedIndex == 3 && model.Fullscreen && model.LanguageIndex == 2 && model.FrameLimitText == "160");
+                    sizes.SelectedIndex == 3 && sizes.IsEnabled && !model.Fullscreen && model.LanguageIndex == 2 && model.FrameLimitText == "160");
             }
 
             bool fits = true;
@@ -149,7 +160,8 @@ internal static partial class OffscreenRender
             check("WPF rescanning the same monitors leaves both lists and selection intact",
                 ReferenceEquals(screenList, screens.ItemsSource) && ReferenceEquals(sizeList, sizes.ItemsSource) && sizes.SelectedIndex == 3);
 
-            var full = Toggle(nameof(model.Fullscreen));
+            full.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            await Layout();
             var vsync = Toggle(nameof(model.VSync));
             string fullscreenNote = note.Text;
             using (File.Open(paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -158,7 +170,7 @@ internal static partial class OffscreenRender
                 vsync.SetCurrentValue(CheckBox.IsCheckedProperty, false);
                 await Layout();
                 check("WPF failed fullscreen and sync changes keep the switches on",
-                    full.IsChecked == true && vsync.IsChecked == true && model.Fullscreen && model.VSync);
+                    full.IsChecked == true && vsync.IsChecked == true && model.Fullscreen && model.VSync && !sizes.IsEnabled);
             }
 
             full.SetCurrentValue(CheckBox.IsCheckedProperty, false);
@@ -166,7 +178,7 @@ internal static partial class OffscreenRender
             await Layout();
             check("WPF fullscreen and sync remain independent from the window preset and enhancements",
                 !model.Fullscreen && !model.VSync && Read().VSync == false && Read().Fullscreen == false
-                && note.Text == fullscreenNote && sizes.SelectedIndex == 3 && model.Enhance4K && model.HighFrameRate);
+                && note.Text == fullscreenNote && sizes.IsEnabled && sizes.SelectedIndex == 3 && model.Enhance4K && model.HighFrameRate);
 
             bool updated = AppSettings.Update(paths.SettingsFile, s => s with
             {
@@ -176,13 +188,23 @@ internal static partial class OffscreenRender
             await Layout();
             check($"WPF external settings select the right monitor, window preset and switches (wrote {updated}, polled {polled}, screen {screens.SelectedIndex}, count {sizes.Items.Count}, selected {sizes.SelectedIndex}, model {model.SelectedWindowSize?.Label}, fullscreen {full.IsChecked}, sync {vsync.IsChecked})",
                 updated && polled && screens.SelectedIndex == 1 && sizes.Items.Count == 3 && sizes.SelectedIndex == 2
-                && full.IsChecked == true && vsync.IsChecked == true);
+                && full.IsChecked == true && vsync.IsChecked == true && !sizes.IsEnabled);
 
             updated = AppSettings.Update(paths.SettingsFile, s => s with { WindowWidth = 1552, WindowHeight = 873 });
             polled = await model.PollAchievementsAsync();
             await Layout();
             check("WPF a custom size stays unselected without silently writing a preset",
-                updated && polled && sizes.SelectedIndex == -1 && Read().WindowSize == (1552, 873));
+                updated && polled && !sizes.IsEnabled && sizes.SelectedIndex == -1 && Read().WindowSize == (1552, 873));
+            model.Page = LauncherPage.Play;
+            await Layout();
+            var picker = Find<PlayPage>(shell, _ => true)!.WindowSizePicker;
+            string? Label() => (picker.Template.FindName("SizeValue", picker) as TextBlock)?.Text;
+            check("WPF Play window picker shows a custom size while locked",
+                !picker.IsEnabled && picker.SelectedIndex == -1 && Label() == "1552 × 873");
+            model.Page = LauncherPage.Display;
+            await Layout();
+            full.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            await Layout();
             Choose(sizes, 1);
             await Layout();
             check("WPF choosing a preset after a custom size still works", Read().WindowSize == (1600, 900) && sizes.SelectedIndex == 1);
@@ -203,20 +225,111 @@ internal static partial class OffscreenRender
             await model.RefreshAsync();
             await Layout();
             check("WPF a changed work area removes unavailable presets without discarding the size",
-                screens.SelectedIndex == 1 && sizes.Items.Count == 0 && sizes.SelectedIndex == -1 && Read().WindowSize == (1600, 900));
+                screens.SelectedIndex == 1 && sizes.Items.Count == 0 && !sizes.IsEnabled && sizes.SelectedIndex == -1 && Read().WindowSize == (1600, 900));
+            model.Page = LauncherPage.Play;
+            await Layout();
+            check("WPF Play window picker disables an empty list and shows the clamped size",
+                !picker.IsEnabled && !picker.HasItems && Label() == model.WindowSizeLabel && Label() != "1600 × 900");
             displays = attached;
+            await model.RefreshAsync();
+            await Layout();
+            check("WPF Play window picker restores its selection after a work area change",
+                picker.IsEnabled && picker.Items.Count == 3 && picker.SelectedIndex == 1 && Label() == "1600 × 900");
+            await QuickWindowSizeAsync(model, shell, Layout, Read, Label, () => sizeChanges, check);
+            model.Page = LauncherPage.Display;
             await model.RefreshAsync();
             await Layout();
             check("WPF resizing the same display back restores the selected row",
                 screens.SelectedIndex == 1 && sizes.Items.Count == 3 && sizes.SelectedIndex == 1
                 && ReferenceEquals(sizes.SelectedItem, model.SelectedWindowSize));
 
+            check("WPF Play fullscreen locks Display with the same preset",
+                !sizes.IsEnabled && full.IsChecked == true && Read().Fullscreen == true);
             await OtherSelectorsAsync(model, shell, Layout, Choose, check);
         }
         finally
         {
             UiLanguage.Current.Apply(initial);
         }
+    }
+
+    private static async Task QuickWindowSizeAsync(LauncherModel model, Shell shell, Func<Task> layout,
+        Func<AppSettingsData> read, Func<string?> label, Func<int> changes, Action<string, bool> check)
+    {
+        var play = Find<PlayPage>(shell, _ => true)!;
+        var picker = play.WindowSizePicker;
+        var source = picker.ItemsSource;
+        // Lay out the actual popup content without creating a top-level window on the player's desktop.
+        var menu = (System.Windows.Controls.Primitives.Popup)picker.Template.FindName("PART_Popup", picker);
+        await LayoutAsync((FrameworkElement)menu.Child, (int)picker.ActualWidth, 152);
+        int entries = 0;
+        for (int i = 0; i < picker.Items.Count; i++)
+        {
+            var choice = (WindowSizeChoice)picker.Items[i];
+            if (picker.ItemContainerGenerator.ContainerFromIndex(i) is ComboBoxItem item
+                && Find<TextBlock>(item, text => text.Text == choice.Label) is { } row && row.ActualWidth > 0)
+            {
+                entries++;
+            }
+        }
+
+        check($"WPF Play window menu uses size labels for every row ({entries}/{picker.Items.Count})",
+            entries == 3 && !menu.IsOpen);
+        string path = Path.Combine(model.DataDirectory, AppSettings.FileName);
+        async Task Select(int index)
+        {
+            picker.SetCurrentValue(ComboBox.SelectedIndexProperty, index);
+            await layout();
+        }
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            shell.LanguageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await layout();
+            int count = 0;
+            foreach (int index in new[] { 2, 0, 1, 0, 2, 1 })
+            {
+                var choice = (WindowSizeChoice)picker.Items[index];
+                int before = changes();
+                await Select(index);
+                if (changes() == before + 1 && ReferenceEquals(source, picker.ItemsSource)
+                    && ReferenceEquals(choice, picker.SelectedItem) && ReferenceEquals(choice, model.SelectedWindowSize)
+                    && label() == choice.Label && read().WindowSize == (choice.Width, choice.Height))
+                {
+                    count++;
+                }
+            }
+
+            check($"WPF {(UiLanguage.Current.Chinese ? "zh" : "en")} Play window changes save once and update the label ({count}/6)", count == 6);
+        }
+
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Select(0);
+            check("WPF failed Play window edit restores the selection and label",
+                picker.SelectedIndex == 1 && label() == "1600 × 900" && picker.IsEnabled);
+        }
+
+        await Select(2);
+        model.Page = LauncherPage.Display;
+        await layout();
+        var presets = Find<DisplayPage>(shell, _ => true)!.SizePresets;
+        check("WPF Display immediately reflects the Play window selection",
+            presets.IsEnabled && presets.SelectedIndex == 2 && read().WindowSize == (1920, 1080));
+        model.Page = LauncherPage.Play;
+        await layout();
+        play.FullscreenSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        await Select(0);
+        check("WPF Play window picker rejects stale selections in fullscreen",
+            !picker.IsEnabled && !picker.IsDropDownOpen && picker.SelectedIndex == 2
+            && label() == "1920 × 1080" && read().Fullscreen == true && read().WindowSize == (1920, 1080));
+        play.FullscreenSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+        await layout();
+        check("WPF Play window picker is editable again with its last value",
+            picker.IsEnabled && picker.SelectedIndex == 2 && read().Fullscreen == false);
+        await Select(1);
+        play.FullscreenSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        await layout();
     }
 
     private static async Task OtherSelectorsAsync(LauncherModel model, Shell shell, Func<Task> layout,
@@ -256,7 +369,7 @@ internal static partial class OffscreenRender
         var play = await Page<PlayPage>(LauncherPage.Play);
         check("WPF Play follows the language, prompts and fullscreen from other pages",
             model.LanguageIndex == 0 && play.LanguageOptions.SelectedIndex == 0 && model.PromptsIndex == 3
-            && play.PromptOptions.SelectedIndex == 3 && play.FullscreenSwitch.IsChecked == true);
+            && play.PromptOptions.SelectedIndex == 3 && play.FullscreenSwitch.IsChecked == true && !play.WindowSizePicker.IsEnabled);
         await CheckLockedList(play.LanguageOptions, 3, "quick language");
         await CheckLockedList(play.PromptOptions, 0, "quick prompt");
         choose(play.LanguageOptions, 2);
@@ -270,7 +383,7 @@ internal static partial class OffscreenRender
         var display = await Page<DisplayPage>(LauncherPage.Display);
         var fullscreen = Find<CheckBox>(display, box =>
             box.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == nameof(model.Fullscreen))!;
-        check("WPF quick settings flow back to the three cached pages", languageOk && promptsOk && fullscreen.IsChecked == false);
+        check("WPF quick settings flow back to the three cached pages", languageOk && promptsOk && fullscreen.IsChecked == false && display.SizePresets.IsEnabled);
 
         var achievements = await Page<AchievementsPage>(LauncherPage.Achievements);
         var tabs = Find<ListBox>(achievements, b => b.ItemsSource == model.AchievementTabs)!;

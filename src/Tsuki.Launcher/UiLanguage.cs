@@ -114,7 +114,6 @@ public sealed partial class LauncherModel
         Raise(nameof(FrameLimitTip));
         Raise(nameof(ReadyRows));
         Raise(nameof(ReadySummary));
-        Raise(nameof(StatusLine));
         Raise(nameof(LauncherVersion));
         Raise(nameof(FolderMessage));
         Raise(nameof(StatusText));
@@ -122,7 +121,6 @@ public sealed partial class LauncherModel
         Raise(nameof(BuildDetail));
         Raise(nameof(ChecksText));
         Raise(nameof(ContentsText));
-        Raise(nameof(DesktopShortcutText));
         Raise(nameof(GameChip));
         Raise(nameof(SaveText));
         Raise(nameof(AchievementCountLine));

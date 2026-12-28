@@ -18,7 +18,10 @@ internal static partial class OffscreenRender
         var paths = new LauncherPaths(data);
         const string unchanged = "# keep this line\nlanguage=ja\ncustom_key=3\n";
         File.WriteAllText(paths.SettingsFile, unchanged);
-        var model = new LauncherModel(paths, AppContext.BaseDirectory, Path.Combine(data, "no-game"), localEdition: true);
+        var model = new LauncherModel(paths, AppContext.BaseDirectory, Path.Combine(data, "no-game"), localEdition: true)
+        {
+            ShortcutFolders = new ShortcutFolders(Path.Combine(data, "desktop"), Path.Combine(data, "startmenu")),
+        };
         await model.RefreshAsync();
         var shell = new Shell { Animate = false, DataContext = model, Width = MainWindowMinWidth, Height = MainWindowMinHeight };
         using var source = new HwndSource(new HwndSourceParameters("LauncherControlsTest", MainWindowMinWidth, MainWindowMinHeight)
@@ -44,10 +47,27 @@ internal static partial class OffscreenRender
                 && label.ActualWidth > 0 && label.TranslatePoint(new Point(label.ActualWidth, 0), toggle).X <= 0;
         }
 
+        bool QuickControlsFit(string caption, string action)
+        {
+            var toggle = play.FullscreenSwitch;
+            var label = play.SizeLabel;
+            var picker = play.WindowSizePicker;
+            var shortcut = shell.DesktopShortcut;
+            return label.Text == caption && label.ActualWidth > 0 && picker.ActualWidth >= 120
+                && toggle.TranslatePoint(new Point(toggle.ActualWidth, 0), label).X <= -4
+                && label.TranslatePoint(new Point(label.ActualWidth, 0), picker).X <= -4
+                && picker.TranslatePoint(new Point(picker.ActualWidth, 0), play.FullscreenRow).X <= play.FullscreenRow.ActualWidth + 1
+                && shortcut.Visibility == Visibility.Visible && shell.ShortcutAction.Text == action
+                && AutomationProperties.GetName(shortcut) == action && shortcut.ActualWidth > 0
+                && shortcut.TranslatePoint(new Point(shortcut.ActualWidth, 0), shell.PlayButton).X < -85;
+        }
+
         bool before = UiLanguage.Current.Chinese;
         try
         {
             check("English 4K label and accessible name fit the minimum window", RenderingLabelFits("4K Rendering Enhancement"));
+            check("English window picker and footer shortcut fit the minimum window",
+                QuickControlsFit("Size", "Create desktop shortcut"));
             check("both enhancements default on and Auto is selected",
                 play.Enhance4KSwitch.IsChecked == true && play.HighFrameRateSwitch.IsChecked == true
                 && cap.Text == "Auto" && model.LanguageIndex == 0);
@@ -55,12 +75,43 @@ internal static partial class OffscreenRender
             check($"the title-bar button changes the live page ({shell.LanguageButton.Content}, {model.ReadyRows[0].Title})",
                 (string)shell.LanguageButton.Content == "EN" && model.ReadyRows[0].Title == "游戏目录");
             check("Chinese 4K label and accessible name fit the minimum window", RenderingLabelFits("4K 渲染增强"));
+            check("Chinese window picker and footer shortcut fit the minimum window",
+                QuickControlsFit("窗口尺寸", "创建桌面快捷方式"));
             check($"the editable cap shows localized Auto ({cap.Text})", cap.Text == "自动");
             check("the launcher switch does not change the game language or the settings file",
                 model.LanguageIndex == 0 && File.ReadAllText(paths.SettingsFile) == unchanged);
             check("the explicit Chinese selection is stored", LauncherLocale.Load(data, "en-US"));
+            var shortcut = shell.DesktopShortcut;
+            string link = Path.Combine(model.ShortcutFolders.Desktop, Shortcuts.GameLinkName);
+            check("the footer shortcut uses the desktop game command",
+                shortcut.IsEnabled && ReferenceEquals(shortcut.Command, model.DesktopShortcutCommand) && !model.HasDesktopShortcut);
+            shortcut.Command.Execute(null);
+            await Layout();
+            check("the footer shortcut creates the game link and switches to Replace",
+                model.HasDesktopShortcut && Shortcuts.Read(link) is { } made && made.TargetPath == model.GameExe
+                && QuickControlsFit("窗口尺寸", "替换桌面快捷方式"));
+            byte[] savedLink = File.ReadAllBytes(link);
+            DateTime savedTime = File.GetLastWriteTimeUtc(link);
+            shortcut.Command.Execute(null);
+            await Layout();
+            bool asked = model.ConfirmVisible;
+            shell.ConfirmCancelButton.Command.Execute(null);
+            await Layout();
+            check("cancelling a footer shortcut replacement leaves the link unchanged",
+                asked && !model.ConfirmVisible && File.GetLastWriteTimeUtc(link) == savedTime && File.ReadAllBytes(link).SequenceEqual(savedLink));
+            var originalFolders = model.ShortcutFolders;
+            model.ShortcutFolders = new ShortcutFolders(Path.Combine(data, "empty-desktop"), originalFolders.StartMenu);
+            model.RefreshDesktopShortcut();
+            await Layout();
+            bool missingLink = shell.ShortcutAction.Text == "创建桌面快捷方式";
+            model.ShortcutFolders = originalFolders;
+            model.RefreshDesktopShortcut();
+            await Layout();
+            check("the footer shortcut follows external changes when the launcher regains focus",
+                missingLink && shell.ShortcutAction.Text == "替换桌面快捷方式");
             model.Page = LauncherPage.GameFiles;
             await Layout();
+            check("the footer shortcut only appears on Play", shortcut.Visibility == Visibility.Collapsed);
             const string typed = "C:\\test folder\\游戏 1";
             model.FolderText = typed;
             await Switch();
@@ -87,6 +138,8 @@ internal static partial class OffscreenRender
             check("cached Play page follows the active UI language",
                 ReferenceEquals(play, Find<PlayPage>(shell, _ => true)) && cap.Text == "Auto" && model.ReadyRows[0].Title == "Game folder"
                 && RenderingLabelFits("4K Rendering Enhancement"));
+            check("the English footer shortcut offers Replace after returning to Play",
+                QuickControlsFit("Size", "Replace desktop shortcut"));
             if (!model.CanEditGraphics)
             {
                 check("a running game locks the enhancement controls",

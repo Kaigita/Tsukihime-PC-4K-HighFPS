@@ -92,6 +92,7 @@ public partial class MainWindow : Window
         achievementsPoll.Tick += (_, _) => _ = model.PollAchievementsAsync();
         Loaded += (_, _) => achievementsPoll.IsEnabled = WindowState != WindowState.Minimized;
         Activated += (_, _) => _ = model.PollAchievementsAsync();
+        Activated += (_, _) => model.RefreshDesktopShortcut();
         StateChanged += (_, _) =>
         {
             bool shown = WindowState != WindowState.Minimized;

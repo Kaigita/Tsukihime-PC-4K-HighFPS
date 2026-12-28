@@ -439,6 +439,20 @@
                       </Setter.Value>
                     </Setter>
                   </Trigger>
+                  <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Cursor" Value="Arrow"/>
+                    <Setter Property="Foreground" Value="#78829C"/>
+                    <Setter TargetName="Bd" Property="Effect" Value="{x:Null}"/>
+                    <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
+                  </Trigger>
+                  <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                      <Condition Property="IsEnabled" Value="False"/>
+                      <Condition Property="IsSelected" Value="True"/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Bd" Property="Background" Value="#30384E"/>
+                    <Setter Property="Foreground" Value="#A6AEC1"/>
+                  </MultiTrigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate>
             </Setter.Value>

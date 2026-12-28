@@ -3,22 +3,6 @@ namespace Tsuki.Launcher.Core;
 /// <summary>Format the Windows UI from the same structured data as the English view. No changes to the selected device, language or file path.</summary>
 internal static class ChineseUi
 {
-    internal static string Status(LauncherProfile profile, MonitorEntry? monitor)
-    {
-        (int w, int h) = profile.EffectiveWindowSize(monitor?.WorkArea);
-        string size = profile.Fullscreen
-            ? monitor is null ? "全屏" : $"{monitor.Width} × {monitor.Height}  ·  全屏"
-            : $"{w} × {h}  ·  窗口";
-        string prompts = profile.Settings.Prompts switch
-        {
-            Tsuki.Ui.PromptSetting.Keyboard => "键鼠提示",
-            Tsuki.Ui.PromptSetting.PlayStation => "PlayStation 提示",
-            Tsuki.Ui.PromptSetting.Xbox => "Xbox 提示",
-            _ => "自动提示",
-        };
-        return $"{size}  ·  {LauncherProfile.LanguageName(profile.Language).Native}  ·  {prompts}";
-    }
-
     internal static string Save(SaveSummary save) => save.WriteError is not null ? "无法写入存档目录：" + save.WriteError
         : save.Error is not null ? "无法读取 save.dat：" + save.Error
         : !save.Exists ? "首次运行游戏时会创建存档" : $"{save.Slots} 个存档";
