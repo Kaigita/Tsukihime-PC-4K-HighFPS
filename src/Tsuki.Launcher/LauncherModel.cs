@@ -344,8 +344,8 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
     public string GameChip => Chinese ? ChineseUi.Chip(_folder) : LauncherTexts.GameChip(_folder);
 
     /// <summary>The launcher's own version.</summary>
-    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.5"
-        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.5" : string.Empty);
+    public string LauncherVersion => LocalEdition && Chinese ? $"启动器 {Build.Version.Tag} · 增强版 1.0.6"
+        : LauncherTexts.LauncherVersion(typeof(LauncherModel).Assembly) + (LocalEdition ? " · Enhanced 1.0.6" : string.Empty);
 
     /// <summary>"46.3 GB".</summary>
     public string FolderSize => LauncherTexts.FolderSize(_folder);
@@ -431,27 +431,6 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             {
                 UpdateSettings(s => s with { WindowWidth = value.Width, WindowHeight = value.Height });
             }
-        }
-    }
-
-    /// <summary>The effective windowed size. A borderless desktop window ignores this preset until the player leaves fullscreen.</summary>
-    public string WindowSizeNote
-    {
-        get
-        {
-            MonitorEntry? m = SelectedMonitor;
-            (int w, int h) = _profile.EffectiveWindowSize(m?.WorkArea);
-            (int rw, int rh) = _profile.WindowSize;
-            if (Chinese)
-            {
-                string fit = (w, h) != (rw, rh) ? $"（{rw} × {rh} 超出可用区域的 90%）" : string.Empty;
-                return Fullscreen ? $"全屏跟随桌面分辨率。切回窗口后为 {w} × {h}{fit}。" : $"窗口为 {w} × {h}{fit}，手动调整后会记住新尺寸。";
-            }
-
-            string clamp = (w, h) != (rw, rh) ? $" ({rw} × {rh} exceeds 90% of the work area)" : string.Empty;
-            return Fullscreen
-                ? $"Fullscreen follows the desktop resolution. Windowed mode uses {w} × {h}{clamp}."
-                : $"The window opens at {w} × {h}{clamp}. The game remembers manual resizing.";
         }
     }
 
@@ -929,11 +908,6 @@ public sealed partial class LauncherModel : INotifyPropertyChanged
             if (size || monitor)
             {
                 Raise(nameof(SelectedWindowSize));
-            }
-
-            if (size || monitor || fullscreen)
-            {
-                Raise(nameof(WindowSizeNote));
             }
 
             if (language)

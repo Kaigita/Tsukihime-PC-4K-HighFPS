@@ -27,7 +27,7 @@
           <views:SettingsListBox Style="{StaticResource Segmented}" ItemsSource="{Binding WindowSizes}"
                    SelectedItem="{Binding SelectedWindowSize, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                    DisplayMemberPath="Label" HorizontalAlignment="Left" Width="520" AutomationProperties.Name="{DynamicResource Ui.WindowSize}"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="2,12,0,0" TextWrapping="Wrap" Text="{Binding WindowSizeNote}"/>
+          <TextBlock x:Name="WindowSizeNote" Style="{StaticResource Muted}" Margin="2,12,0,0" TextWrapping="Wrap" Text="{DynamicResource Ui.WindowSizeNote}"/>
           <TextBlock Style="{StaticResource Muted}" Margin="2,6,0,0" TextWrapping="Wrap" Visibility="{Binding MaintenanceVisibility}"
                      Text="{DynamicResource Ui.SizeHint}"/>
         </StackPanel>

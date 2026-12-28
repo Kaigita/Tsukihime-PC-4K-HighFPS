@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -35,15 +36,25 @@ internal static partial class OffscreenRender
         await Layout();
         var play = Find<PlayPage>(shell, _ => true) ?? throw new InvalidOperationException("Missing Play page");
         ComboBox cap = play.FrameCap;
+        bool RenderingLabelFits(string expected)
+        {
+            var label = play.Enhance4KLabel;
+            var toggle = play.Enhance4KSwitch;
+            return label.Text == expected && AutomationProperties.GetName(toggle) == expected
+                && label.ActualWidth > 0 && label.TranslatePoint(new Point(label.ActualWidth, 0), toggle).X <= 0;
+        }
+
         bool before = UiLanguage.Current.Chinese;
         try
         {
+            check("English 4K label and accessible name fit the minimum window", RenderingLabelFits("4K Rendering Enhancement"));
             check("both enhancements default on and Auto is selected",
                 play.Enhance4KSwitch.IsChecked == true && play.HighFrameRateSwitch.IsChecked == true
                 && cap.Text == "Auto" && model.LanguageIndex == 0);
             await Switch();
             check($"the title-bar button changes the live page ({shell.LanguageButton.Content}, {model.ReadyRows[0].Title})",
                 (string)shell.LanguageButton.Content == "EN" && model.ReadyRows[0].Title == "游戏目录");
+            check("Chinese 4K label and accessible name fit the minimum window", RenderingLabelFits("4K 渲染增强"));
             check($"the editable cap shows localized Auto ({cap.Text})", cap.Text == "自动");
             check("the launcher switch does not change the game language or the settings file",
                 model.LanguageIndex == 0 && File.ReadAllText(paths.SettingsFile) == unchanged);
@@ -74,7 +85,8 @@ internal static partial class OffscreenRender
             model.Page = LauncherPage.Play;
             await Layout();
             check("cached Play page follows the active UI language",
-                ReferenceEquals(play, Find<PlayPage>(shell, _ => true)) && cap.Text == "Auto" && model.ReadyRows[0].Title == "Game folder");
+                ReferenceEquals(play, Find<PlayPage>(shell, _ => true)) && cap.Text == "Auto" && model.ReadyRows[0].Title == "Game folder"
+                && RenderingLabelFits("4K Rendering Enhancement"));
             if (!model.CanEditGraphics)
             {
                 check("a running game locks the enhancement controls",

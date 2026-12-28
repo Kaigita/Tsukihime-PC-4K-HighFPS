@@ -13,6 +13,7 @@ using Tsuki.Launcher.Core;
 
 namespace Tsuki.Tests.Synthetic.Launcher;
 
+[Collection("Windows launcher processes")]
 public sealed class WindowsAchievementsPageTests : IDisposable
 {
     private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";

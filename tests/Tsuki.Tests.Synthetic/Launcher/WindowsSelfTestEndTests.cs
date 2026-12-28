@@ -13,6 +13,7 @@ using Tsuki.Platform;
 
 namespace Tsuki.Tests.Synthetic.Launcher;
 
+[Collection("Windows launcher processes")]
 public sealed class WindowsSelfTestEndTests : IDisposable
 {
     private static readonly string AppFile = Path.Combine(global::Tsuki.Tests.Synthetic.Repo.Src, "Tsuki.Launcher", "LauncherApp.xaml.cs");

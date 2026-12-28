@@ -122,7 +122,6 @@ public sealed partial class LauncherModel
         Raise(nameof(BuildDetail));
         Raise(nameof(ChecksText));
         Raise(nameof(ContentsText));
-        Raise(nameof(WindowSizeNote));
         Raise(nameof(DesktopShortcutText));
         Raise(nameof(GameChip));
         Raise(nameof(SaveText));

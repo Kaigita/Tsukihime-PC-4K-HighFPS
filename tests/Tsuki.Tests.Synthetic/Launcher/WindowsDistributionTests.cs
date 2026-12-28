@@ -3,7 +3,12 @@ using Tsuki.Launcher.Core;
 
 namespace Tsuki.Tests.Synthetic.Launcher;
 
+// The launcher checks for Tsukihime.exe across the desktop on every graphics edit.
+// A distribution or icon test that starts a game can otherwise lock an unrelated
+// self-test between selecting a frame limit and saving it. Only group those suites.
+
 /// <summary>Run independent local copies and check that the launcher never writes to the regular profile in diagnostic mode.</summary>
+[Collection("Windows launcher processes")]
 public sealed class WindowsDistributionTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "tsuki-win-qa-" + Guid.NewGuid().ToString("N"));

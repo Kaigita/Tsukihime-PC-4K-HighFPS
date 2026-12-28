@@ -12,6 +12,7 @@ namespace Tsuki.Tests.Synthetic.Launcher;
 /// changes, a second run writes nothing, the crescent comes back exactly as the compiler wrote it, a failure at any step leaves the program byte-identical, the
 /// clean-up repairs a swap that was cut off, and the stamped programs still start.
 /// </summary>
+[Collection("Windows launcher processes")]
 public sealed class ExeIconStampTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "tsuki-k43-stamp-" + Guid.NewGuid().ToString("N"));

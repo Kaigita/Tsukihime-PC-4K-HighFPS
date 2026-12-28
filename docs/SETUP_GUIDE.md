@@ -1,7 +1,7 @@
 # Tsukihime PC port: the player's setup guide (セットアップガイド)
 
 **This Windows build extends the original launcher.** Open `TsukihimeLauncher.exe` and press **PLAY**.
-Both enhancements start enabled. Previous choices are kept. 1080p → 4K enhancement doubles
+Both enhancements start enabled. Previous choices are kept. 4K Rendering Enhancement doubles
 the internal render dimensions. High frame rate enables Auto, presets of 90, 120, 144, 160 and
 240 FPS, or any whole number from 61 to 240. Enter confirms a typed value and Esc cancels it.
 The display limits the target and game logic stays at 60 Hz. The original quick settings remain.
@@ -13,7 +13,7 @@ This Windows build has no online updater. Install new versions manually using th
 Windows 增强版快速入门
 
 完整解压 Windows x64 包，运行 TsukihimeLauncher.exe。在「游戏文件」页选择你自己的 PS4 游戏目录，
-然后回到首页启动。右上角可切换中文和英文，游戏语言单独设置。4K 和高帧率默认开启，帧率自动跟随
+然后回到首页启动。右上角可切换中文和英文，游戏语言单独设置。4K 渲染增强和高帧率默认开启，帧率自动跟随
 显示器，最高 240 FPS。已有配置会保留。此版没有在线更新，请手动更换程序包。普通配置位于
 %APPDATA%\Tsuki，便携模式请将整个 save 文件夹复制到新程序旁。详细说明见 docs/ENHANCED.md。
 
@@ -184,7 +184,8 @@ The Play page offers language, Fullscreen, Button prompts and Desktop shortcut. 
 - **Display**: borderless Fullscreen, VSync, Monitor and Window size. VSync defaults to on; try off if
   the picture stutters. Size presets are 1280 × 720, 1600 × 900, 1920 × 1080 and 2560 × 1440 when they
   fit. The default is 1600 × 900. Windows are centred and scaled to at most 90% of the monitor's work
-  area, preserving 16:9; the note below the presets shows the result. Dragged sizes are remembered.
+  area, preserving 16:9. Window size has no effect on internal rendering resolution or fullscreen.
+  Dragged sizes are remembered.
   In-game **Alt+Enter / F11** and **Config > System > Display Mode / Window Size** change these too.
 - **Language & sound**: choose an available language for the next start. In-game Config changes it
   immediately, including the window title. Voices remain Japanese. Volumes are in **Config > Sound**

@@ -60,6 +60,7 @@ internal static partial class OffscreenRender
             await Layout();
             ListBox sizes = List(nameof(model.SelectedWindowSize));
             ListBox screens = List(nameof(model.SelectedMonitor));
+            var note = Find<DisplayPage>(shell, _ => true)!.WindowSizeNote;
             var original = sizes.ItemsSource;
             int resets = 0, sizeChanges = 0;
             model.PropertyChanged += (_, args) =>
@@ -79,6 +80,10 @@ internal static partial class OffscreenRender
             {
                 shell.LanguageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Layout();
+                string expectedNote = UiLanguage.Current.Chinese
+                    ? "仅影响窗口大小，与游戏内部渲染分辨率无关。全屏模式下不生效。"
+                    : "Only affects window size. Does not change the internal rendering resolution. Has no effect in fullscreen mode.";
+                bool sameNote = note.Text == expectedNote;
                 int count = 0;
                 foreach (int index in new[] { 1, 0, 2, 3, 0, 3, 1, 2, 1, 3, 2, 0, 1, 3 })
                 {
@@ -86,6 +91,7 @@ internal static partial class OffscreenRender
                     int before = sizeChanges;
                     Choose(sizes, index);
                     await Layout();
+                    sameNote &= note.Text == expectedNote;
                     if (sizeChanges == before + 1 && resets == 0 && ReferenceEquals(original, sizes.ItemsSource)
                         && ReferenceEquals(choice, sizes.SelectedItem) && ReferenceEquals(choice, model.SelectedWindowSize)
                         && Read().WindowSize == (choice.Width, choice.Height))
@@ -94,6 +100,7 @@ internal static partial class OffscreenRender
                     }
                 }
 
+                check($"WPF {(UiLanguage.Current.Chinese ? "zh" : "en")} window hint stays fixed for all presets", sameNote);
                 check($"WPF {(UiLanguage.Current.Chinese ? "zh" : "en")} window selection: one notification per edit, no list resets ({count}/14)", count == 14);
             }
 
@@ -144,7 +151,7 @@ internal static partial class OffscreenRender
 
             var full = Toggle(nameof(model.Fullscreen));
             var vsync = Toggle(nameof(model.VSync));
-            string fullscreenNote = model.WindowSizeNote;
+            string fullscreenNote = note.Text;
             using (File.Open(paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 full.SetCurrentValue(CheckBox.IsCheckedProperty, false);
@@ -159,7 +166,7 @@ internal static partial class OffscreenRender
             await Layout();
             check("WPF fullscreen and sync remain independent from the window preset and enhancements",
                 !model.Fullscreen && !model.VSync && Read().VSync == false && Read().Fullscreen == false
-                && model.WindowSizeNote != fullscreenNote && sizes.SelectedIndex == 3 && model.Enhance4K && model.HighFrameRate);
+                && note.Text == fullscreenNote && sizes.SelectedIndex == 3 && model.Enhance4K && model.HighFrameRate);
 
             bool updated = AppSettings.Update(paths.SettingsFile, s => s with
             {

@@ -136,9 +136,9 @@
             <ColumnDefinition Width="1*"/>
           </Grid.ColumnDefinitions>
           <Grid Margin="0,0,26,0">
-            <TextBlock Text="{DynamicResource Ui.Uhd}" Style="{StaticResource RowTitle}" VerticalAlignment="Center" FontSize="14"/>
+            <TextBlock x:Name="Enhance4KLabel" HorizontalAlignment="Left" Text="{DynamicResource Ui.Uhd}" Style="{StaticResource RowTitle}" VerticalAlignment="Center" FontSize="14"/>
             <CheckBox x:Name="Enhance4KSwitch" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                      IsChecked="{Binding Enhance4K, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="{DynamicResource Ui.UhdName}"/>
+                      IsChecked="{Binding Enhance4K, Mode=OneWay}" Checked="OnEnhancement" Unchecked="OnEnhancement" AutomationProperties.Name="{DynamicResource Ui.Uhd}"/>
           </Grid>
           <Rectangle Grid.Column="1" Fill="{StaticResource DividerBrush}" Margin="0,1"/>
           <Grid Grid.Column="2" Margin="24,0,0,0">
